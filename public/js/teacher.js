@@ -4416,7 +4416,9 @@ function startMonitoringStudent(studentSocketId, nickname) {
     modalBackdrop.classList.add("show");
   }
   if (modalTitle) {
-    modalTitle.textContent = `${nickname || "生徒"} さんの画面`;
+    // Screen updates reuse this base title, so replace it for every selection.
+    modalTitle.dataset.baseTitle = `${nickname || "生徒"} さんの画面`;
+    modalTitle.textContent = modalTitle.dataset.baseTitle;
   }
 
   // キャンバスの準備と Whiteboard 初期化

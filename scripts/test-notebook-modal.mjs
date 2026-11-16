@@ -176,4 +176,49 @@ const notebookTile=vm.createContext({studentListForBoardScope:[{socketId:"studen
 vm.runInContext(slice(teacherSource,"function openFeedbackModal(","function closeFeedbackModal("),notebookTile);
 notebookTile.openFeedbackModal("login");assert.equal(openedStudent,"student");
 
+// Open the real modal repeatedly, then deliver screen updates. The title must
+// follow the selected student even after a previous session cached its name.
+Object.assign(t, {
+  currentClassCode: "class", currentMonitoringStudentSocketId: null,
+  latestBoardDataByStudent: {}, modalHasInitialBoardData: false,
+  modalTitle: { textContent: "", dataset: {} },
+  modalBackdrop: { style: {}, classList: { add() {} } },
+  modalCanvas: null, modalChatInput: null, statusLabel: null,
+  closeModalToolMenu() {}, destroyModalBoard() {}, clearModalImageViewport() {},
+  clearPendingTeacherSync() {}, updateStudentModalNavigation() {},
+  updateModalChatTargetLabel() {}, renderModalChatMessagesForTarget() {},
+  updateModalBoardInteractionLock() {},
+  requestStudentModalBoardState() {
+    t.currentModalMonitorRequestId = String(++requestSequence);
+  },
+});
+let requestSequence = 0;
+t.socket.emit = () => {};
+t.modalBoard.importBoardData = () => {};
+vm.runInContext(slice(teacherSource, "function startMonitoringStudent(", "function stopMonitoringStudent("), t);
+const updateTitle = async (mode, studentSocketId = t.currentMonitoringStudentSocketId,
+  monitorRequestId = t.currentModalMonitorRequestId) => {
+  await handlers["student-screen-update"]({ studentSocketId, monitorRequestId, mode });
+};
+t.startMonitoringStudent("alice", "生徒A");
+assert.equal(t.modalTitle.textContent, "生徒A さんの画面");
+await updateTitle("whiteboard");
+assert.equal(t.modalTitle.textContent, "生徒A さんの画面（ホワイトボードモード）");
+const aliceRequest = t.currentModalMonitorRequestId;
+t.startMonitoringStudent("bob", "生徒B");
+assert.equal(t.modalTitle.textContent, "生徒B さんの画面");
+for (const [mode, label] of [["whiteboard", "ホワイトボード"], ["notebook", "ノート提出"], ["screen", "画面共有"]]) {
+  await updateTitle(mode);
+  assert.equal(t.modalTitle.textContent, `生徒B さんの画面（${label}モード）`);
+}
+await updateTitle("whiteboard", "alice", aliceRequest);
+assert.equal(t.modalTitle.textContent, "生徒B さんの画面（画面共有モード）", "late updates cannot change the selected name");
+t.currentMonitoringStudentSocketId = null; // Closed; the same title element is reused.
+t.startMonitoringStudent("alice", "生徒A");
+await updateTitle("notebook");
+assert.equal(t.modalTitle.textContent, "生徒A さんの画面（ノート提出モード）");
+t.startMonitoringStudent("unnamed");
+await updateTitle("screen");
+assert.equal(t.modalTitle.textContent, "生徒 さんの画面（画面共有モード）");
+
 console.log("Notebook modal passed: independent detail, Storage/nonce, selection, close/switch during encode/upload/download/decode, ordering, recovery (local fixtures).");
