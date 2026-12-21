@@ -6,21 +6,42 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '../public');
 const api = `
 export const supabaseEnabled = true;
-const profile = {id:'11111111-1111-4111-8111-111111111111',role:'teacher'};
-const student = {classCode:'DEMO',studentLoginId:'01',displayName:'生徒01'};
+const profile = {id:'11111111-1111-4111-8111-111111111111',role:'teacher',display_name:"高橋先生"};
+const student = {classCode:'DEMO',studentLoginId:'04',displayName:'佐藤 葵'};
+const classes=['物理基礎','数学Ⅱ','英語コミュニケーション','現代の国語','化学基礎','地理総合'].map((name,i)=>({
+  id:String(i+1),class_code:['DEMO','MATH2','ENG2','LANG2','CHEM2','GEO2'][i],
+  name:name+'　2年1組',studentLoginId:'04',displayName:student.displayName,studentId:'student-4'
+}));
+const names=['青木 陽菜','伊藤 健','加藤 凛','佐藤 葵','鈴木 蓮','田中 美咲','中村 悠','山本 翔'];
+const roster=names.map((display_name,i)=>({display_name,student_login_id:String(i+1).padStart(2,'0'),id:'student-'+(i+1),active:true}));
+const files=['運動と力','斜面の実験','波の重ね合わせ','自由落下','水平投射'].map((fileName,i)=>({
+ fileName,fileId:String(i),folderPath:['力学/運動','実験レポート','波動','力学/運動','力学/運動'][i],lastUpdated:'2026-12-'+(21-i*2)+'T10:24:00'
+}));
+function page(file) {
+ const i=Number(file.fileId), points=Array.from({length:70},(_,n)=>({x:100+n*9,y:[370-n*3,375-n*2,275-85*Math.sin(n*.18),380-n*n*.05,150+n*n*.05][i]}));
+ return {objects:[{id:"title",kind:"text",text:file.fileName,x:76,y:32,width:630,height:100,fontSize:47,bold:true,color:"#192e52"},
+ {id:"note",kind:"sticky",text:['速さの変化','測定結果','振幅と周期','落下距離','初速度'][i],x:162,y:139,width:160,height:65,fontSize:22,fill:i%2?'#d7f4ff':'#fef3c7'}],
+ strokes:[{id:1,points,color:['#192e52','#087f82','#246bf2','#cf5858','#206cbe'][i],width:4},
+ {id:2,points:[{x:100,y:110},{x:100,y:400}],color:'#192e52',width:3},
+ {id:3,points:[{x:100,y:400},{x:760,y:400}],color:'#192e52',width:3}]};
+}
 export const authApi = {
+ listStudentClasses:async()=>classes,
+ linkStudentClass:async()=>{throw new Error('プレビューでは連携できません。')},
+ unlinkStudentClass:async()=>{throw new Error('プレビューでは解除できません。')},
  getProfile:async()=>profile,signOut:async()=>{},
  getStudentSession:async()=>location.search.includes('login')?null:student,
- signInStudent:async()=>student,signInTeacher:async()=>profile,
+ signInStudent:async()=>{history.replaceState(null,'',location.pathname);return student;},signInTeacher:async()=>profile,
  signUpTeacher:async()=>{throw new Error('プレビューではアカウントを作成しません。');}
 };
 export const getStudentLoginHints=()=>[];
 export const boardApi={enabled:true,hydrateDraftAssets:async boardData=>({boardData,failedAssetPaths:[]}),
+ listLibrary:async p=>p.classCode==='DEMO'?files:[], previewPage:async f=>page(f),
+ loadBoard:async p=>({ok:true,...p,fileName:files[p.fileId].fileName,boardData:page(files[p.fileId])}),
  listFolders:async()=>({ok:true,folders:[{id:'demo-folder',name:'理科の授業'}]}),
  listBoards:async()=>({ok:true,files:[]}),
  saveBoard:async payload=>({ok:true,fileId:'demo-board',fileName:payload.fileName,assetReferences:[]})};
-export const managementApi={listClasses:async()=>[{id:'33333333-3333-4333-8333-333333333333',class_code:'DEMO',name:'2年1組'}],
- listStudents:async()=>[]};
+export const managementApi={listClasses:async()=>classes,listStudents:async()=>roster};
 export const assignmentApi={listTeacherAssignments:async()=>[],listPendingStudentAssignments:async()=>({assignments:[]})};
 export function createRealtimeBridge(){const handlers=new Map();let lessonImage;return {connected:true,
  on(name,fn){handlers.set(name,fn);},
@@ -50,6 +71,12 @@ sessionStorage.setItem('classWhiteboard.teacherSelectedClass.v1','DEMO');
 // Paint actual editable board objects, not a screenshot background.
 window.addEventListener('load',()=>{
  const interval=setInterval(()=>{
+ if(location.search.includes('lesson')){
+   const tile=document.querySelector('.lib-class');
+   if(tile){if(!tile.closest('[inert]'))tile.click();return;}
+   if(!document.querySelector('.lib-files'))return;
+   document.querySelector('.mode-btn')?.click();
+ }
  const wb=document.getElementById('whiteboard')?.whiteboardInstance;
  if(!wb)return;clearInterval(interval);
  if(!location.search.includes('lesson'))return;

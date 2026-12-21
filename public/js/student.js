@@ -2,7 +2,7 @@ import { recordDiagnostic } from "./diagnostics.mjs?v=monitor-recovery-20260929"
 import { notebookImageSize, encodeNotebookImage, openNotebookCamera } from "./notebook-image.mjs?v=20261023-camera4k";
 // public/js/student.js
 import { createThumbnailSender } from "./thumbnail-sender.mjs?v=thumbnail-idle-20260916";
-import { initBoardUI } from "./board-ui.js?v=tool-settings-20260818c&draw-style=20260824&highlighter-settings=20260824&png-stamps=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&forms=20260830b&youtube=20260831b&camera-tool=20260902b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&insert-auto-select=20260905&zoom-step=20260909&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911b&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&independent-controls=20260918&laser=20260922&compact-pages=20260923&shape-recognition=20260924c&stamp-refresh=20260924&monitor-recovery=20260929&camera-layout=20260930&individual-boards=20261221&classroom-ui=20261221";
+import { initBoardUI } from "./board-ui.js?v=tool-settings-20260818c&draw-style=20260824&highlighter-settings=20260824&png-stamps=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&forms=20260830b&youtube=20260831b&camera-tool=20260902b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&insert-auto-select=20260905&zoom-step=20260909&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911b&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&independent-controls=20260918&laser=20260922&compact-pages=20260923&shape-recognition=20260924c&stamp-refresh=20260924&monitor-recovery=20260929&camera-layout=20260930&individual-boards=20261221&classroom-ui=20261221&library=20261221";
 import {
   assignmentApi,
   authApi,
@@ -10,14 +10,16 @@ import {
   createRealtimeBridge,
   getStudentLoginHints,
   supabaseEnabled,
-} from "./supabase-api.js?v=monitor-sync-20260819&realtime-scale=20260902&realtime-duplex=20260824&session-recovery=20260824&student-delete=20260826&forms=20260830&assignments=20260831&history-delete=20260904&auth-singleton=20260904&mode-presence=20260905&auth-load=20260905&media-background=20260910&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&management-delete=20260928&monitor-recovery=20260929&notebook-modal=20261023&individual-boards=20261221&classroom-ui=20261221";
+} from "./supabase-api.js?v=monitor-sync-20260819&realtime-scale=20260902&realtime-duplex=20260824&session-recovery=20260824&student-delete=20260826&forms=20260830&assignments=20260831&history-delete=20260904&auth-singleton=20260904&mode-presence=20260905&auth-load=20260905&media-background=20260910&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&management-delete=20260928&monitor-recovery=20260929&notebook-modal=20261023&individual-boards=20261221&classroom-ui=20261221&library=20261221";
 import { jitteredInterval } from "./realtime-load-control.js?v=realtime-scale-20260824&burst-control=20260905&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
-import { initStudentForms } from "./student-forms.js?v=forms-20260830&form-history=20260831&form-images=20260901&history-delete=20260904&auth-singleton=20260904&auth-load=20260905&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&individual-boards=20261221&classroom-ui=20261221";
+import { initStudentForms } from "./student-forms.js?v=forms-20260830&form-history=20260831&form-images=20260901&history-delete=20260904&auth-singleton=20260904&auth-load=20260905&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&individual-boards=20261221&classroom-ui=20261221&library=20261221";
 import { replaceMaterialIcons } from "./ui-icons.js?v=forms-20260830b&assignments=20260831&camera-tool=20260902b&media-file=20260904&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&redo-login=20260917&clear-blue=20260917&classroom-ui=20261221";
 import { chooseNewestStudentDraft } from "./student-draft-utils.mjs?v=draft-recovery-20260912&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
 
 // 共通ホワイトボード UI 初期化
+import { createClassLibrary } from "./class-library.mjs?v=20261221";
 const whiteboard = initBoardUI();
+let studentLibrary;
 
 // ★ ここから追加：ブラウザ離脱時の確認ダイアログ
 window.addEventListener("beforeunload", (event) => {
@@ -226,11 +228,9 @@ function showStudentBoardChangeDecision(message, options = {}) {
   });
 }
 
-async function confirmStudentBoardChange() {
+async function confirmStudentBoardChange(message = "課題を開く前に、現在のホワイトボードを保存しますか？") {
   if (!whiteboard?.isBoardDirty) return true;
-  const choice = await showStudentBoardChangeDecision(
-    "課題を開く前に、現在のホワイトボードを保存しますか？"
-  );
+  const choice = await showStudentBoardChangeDecision(message);
   if (choice === "cancel") return false;
   if (choice === "discard") return true;
   if (!currentBoardFileId || !currentBoardFileName) {
@@ -440,6 +440,7 @@ const STUDENT_DRAFT_DB_NAME = "class-whiteboard-student-drafts";
 const STUDENT_DRAFT_STORE_NAME = "drafts";
 const STUDENT_DRAFT_SAVE_DELAY_MS = 150;
 let studentDraftSaveTimerId = null;
+let draftStudentRecordId = "";
 
 function getStudentDraftKey(classCode = currentClassCode, studentId = nickname) {
   const normalizedClassCode = String(classCode || "").trim().toUpperCase();
@@ -520,6 +521,7 @@ function createStudentDraft() {
     draftKey,
     classCode: currentClassCode,
     studentId: nickname,
+    studentRecordId: draftStudentRecordId,
     savedAt: new Date().toISOString(),
     boardData: whiteboard.exportBoardData(),
     currentBoardFileId,
@@ -634,6 +636,7 @@ async function restoreStudentDraft(classCode, studentId) {
   // 同時刻なら、タブを閉じても残る IndexedDB 側を優先する。
   const draft = chooseNewestStudentDraft([databaseDraft, sessionDraft], draftKey);
   if (!draft) return false;
+  if (draft.studentRecordId && draft.studentRecordId !== draftStudentRecordId) return false;
 
   let restoredBoardData = draft.boardData;
   let failedAssetCount = 0;
@@ -717,7 +720,7 @@ function setStudentLoginPending(isPending) {
   studentLoginInProgress = isPending;
   if (studentLoginSubmitButton) {
     studentLoginSubmitButton.disabled = isPending;
-    studentLoginSubmitButton.textContent = isPending ? "ログイン中…" : "ログインして参加";
+    studentLoginSubmitButton.textContent = isPending ? "ログイン中…" : "ログイン";
     studentLoginSubmitButton.setAttribute("aria-busy", String(isPending));
   }
   if (isPending) {
@@ -862,37 +865,13 @@ if (studentLoginForm) {
         }
       }
 
-      const canonicalClassCode = signedInStudent?.classCode || code;
-      const canonicalStudentId = signedInStudent?.studentLoginId || studentLoginId;
-      currentClassCode = canonicalClassCode;
-      nickname = canonicalStudentId;
-
-      // サーバーへ参加リクエスト。完了前に mode-change を送ると、同じ
-      // Supabase Presence channel への参加が二重に走るため必ず待つ。
-      try {
-        const joined = await socket.emit("join-class", {
-          classCode: canonicalClassCode,
-          nickname: canonicalStudentId,
-          mode: viewMode,
-        });
-        if (supabaseEnabled && !joined) {
-          setStudentLoginMessage("クラスに参加できませんでした。", true);
-          return;
-        }
-      } catch (err) {
-        console.error("Supabase realtime join failed:", err);
-        setStudentLoginMessage(err.message || "クラスに参加できませんでした。", true);
-        return;
-      }
       if (supabaseEnabled) {
-        if (studentLoginOverlay) studentLoginOverlay.classList.add("hidden");
-        const displayLabel = signedInStudent?.displayName
-          ? `${signedInStudent.displayName}（ID: ${canonicalStudentId}）`
-          : canonicalStudentId;
-        if (statusLabel) statusLabel.textContent = `クラス: ${canonicalClassCode} / ${displayLabel}`;
-        if (statusLabel?.parentElement) statusLabel.parentElement.dataset.identity = canonicalClassCode + "　" + (signedInStudent?.displayName || canonicalStudentId);
-        updateModeUI({ notifyRealtime: false });
-        void refreshPendingStudentAssignments();
+        loginStudentPasswordInput.value = "";
+        await showStudentClasses(signedInStudent);
+      } else {
+        currentClassCode = code;
+        nickname = studentLoginId;
+        socket.emit("join-class", { classCode: code, nickname, mode: viewMode });
       }
     } finally {
       setStudentLoginPending(false);
@@ -900,39 +879,55 @@ if (studentLoginForm) {
   });
 }
 
+async function showStudentClasses(account) {
+  studentLoginOverlay.classList.add("hidden");
+  studentLibrary = createClassLibrary({
+    teacher: false, name: account.displayName || account.studentLoginId,
+    auth: authApi, api: boardApi, board: whiteboard,
+    getClasses: () => authApi.listStudentClasses(),
+    async leave() {
+      if (!await confirmStudentBoardChange("クラス一覧に戻る前に、現在のホワイトボードを保存しますか？")) return;
+      // Reset capture devices, realtime subscriptions and classroom-specific UI together.
+      whiteboard.markSaved();
+      await clearStudentDraft();
+      location.reload();
+    },
+    async enter(klass) {
+      currentClassCode = klass.class_code;
+      nickname = klass.studentLoginId;
+      draftStudentRecordId = klass.studentId;
+      const joined = await socket.emit("join-class", { classCode: currentClassCode, nickname, mode: viewMode });
+      if (!joined) {
+        currentClassCode = nickname = null;
+        throw new Error("クラスに参加できませんでした。");
+      }
+      const name = klass.displayName || nickname;
+      statusLabel.textContent = `クラス: ${currentClassCode} / ${name}（ID: ${nickname}）`;
+      const room = klass.name.match(/[0-9０-９]+年[^\s]+組$/u)?.[0] || currentClassCode;
+      statusLabel.parentElement.dataset.identity = room + "　" + name;
+      updateModeUI({ notifyRealtime: false });
+      if (await restoreStudentDraft(currentClassCode, nickname)) notifyStudentBoardReplaced();
+      void refreshPendingStudentAssignments();
+      return true;
+    },
+    open: file => studentLoadBoardInternal(file.folderPath, file.fileId, { silent: true }),
+    create: folder => createNewStudentBoard(folder),
+    boardMode: showStudentWhiteboard,
+  });
+  await studentLibrary.home();
+}
+
 async function restoreStudentSessionOnLoad() {
   if (!supabaseEnabled || studentLoginInProgress || !studentLoginOverlay) return;
   setStudentLoginPending(true);
-  setStudentLoginMessage("前回のログイン状態と編集中のボードを確認中…");
+  setStudentLoginMessage("ログイン状態を確認中…");
   try {
     const restoredSession = await authApi.getStudentSession();
     if (!restoredSession) {
       setStudentLoginMessage("");
       return;
     }
-
-    currentClassCode = restoredSession.classCode;
-    nickname = restoredSession.studentLoginId;
-    const joined = await socket.emit("join-class", {
-      classCode: currentClassCode,
-      nickname,
-      mode: viewMode,
-    });
-    if (!joined) {
-      setStudentLoginMessage("前回のクラスへの再参加に失敗しました。もう一度ログインしてください。", true);
-      return;
-    }
-
-    studentLoginOverlay.classList.add("hidden");
-    const displayLabel = restoredSession.displayName
-      ? `${restoredSession.displayName}（ID: ${nickname}）`
-      : nickname;
-    if (statusLabel) statusLabel.textContent = `クラス: ${currentClassCode} / ${displayLabel}`;
-    if (statusLabel?.parentElement) statusLabel.parentElement.dataset.identity = currentClassCode + "　" + (restoredSession.displayName || nickname);
-    updateModeUI({ notifyRealtime: false });
-
-    if (await restoreStudentDraft(currentClassCode, nickname)) notifyStudentBoardReplaced();
-    void refreshPendingStudentAssignments();
+    await showStudentClasses(restoredSession);
   } catch (error) {
     console.error("Failed to restore the student session:", error);
     setStudentLoginMessage(
@@ -1507,7 +1502,7 @@ async function studentSaveBoardInternal(folderPath, fileName, overwriteFileId, o
 }
 
 
-async function studentLoadBoardInternal(folderPath, fileId) {
+async function studentLoadBoardInternal(folderPath, fileId, options = {}) {
   if (!currentClassCode || !nickname) {
     alert("クラスに参加してから読み込んでください。");
     return;
@@ -1561,8 +1556,9 @@ async function studentLoadBoardInternal(folderPath, fileId) {
     }
 
     replaceStudentBoard(json.boardData, json.fileId || fileId, json.fileName, folderPath);
-    alert("ホワイトボードを読み込みました。");
+    if (!options.silent) alert("ホワイトボードを読み込みました。");
     closeBoardDialog();
+    return true;
   } catch (err) {
     if (request !== studentBoardLoadRequest) return;
     console.error(err);
@@ -1608,7 +1604,10 @@ if (studentSaveBoardBtn) {
 }
 if (studentLoadBoardBtn) {
   studentLoadBoardBtn.addEventListener("click", () => {
-    openBoardDialog("load");
+    if (!studentLibrary) return openBoardDialog("load");
+    document.getElementById("fileMenuDropdown")?.classList.add("hidden");
+    if (viewMode !== "whiteboard") showStudentWhiteboard();
+    studentLibrary.showFiles();
   });
 }
 if (studentOverwriteSaveBtn) {
@@ -1641,7 +1640,7 @@ function resetStudentBoardForNewFile() {
   replaceStudentBoard(null, null, "", "");
 }
 
-async function createNewStudentBoard() {
+async function createNewStudentBoard(folder = "") {
   document.getElementById("fileMenuDropdown")?.classList.add("hidden");
 
   if (whiteboard?.isBoardDirty) {
@@ -1652,7 +1651,11 @@ async function createNewStudentBoard() {
     if (choice === "cancel") return;
     if (choice === "save") {
       if (!currentBoardFileId || !currentBoardFileName) {
-        openBoardDialog("save", { onSaveSuccess: resetStudentBoardForNewFile });
+        openBoardDialog("save", { onSaveSuccess() {
+          resetStudentBoardForNewFile();
+          lastUsedFolderPath = folder;
+          showStudentWhiteboard();
+        } });
         return;
       }
       const saved = await studentSaveBoardInternal(
@@ -1666,9 +1669,13 @@ async function createNewStudentBoard() {
   }
 
   resetStudentBoardForNewFile();
+  lastUsedFolderPath = folder;
+  return true;
 }
 
-studentNewBoardBtn?.addEventListener("click", () => void createNewStudentBoard());
+studentNewBoardBtn?.addEventListener("click", async () => {
+  if (await createNewStudentBoard()) showStudentWhiteboard();
+});
 
 // 新イベント名に対応するステータス更新（生徒側のステータスはツールバーに表示しない）
 socket.on("join-student", payload => {
@@ -1782,6 +1789,7 @@ function stopScreenCapture() {
 }
 
 function showStudentWhiteboard() {
+  studentLibrary?.close();
   viewMode = "whiteboard";
   updateModeUI();
   sendWhiteboardThumbnail();

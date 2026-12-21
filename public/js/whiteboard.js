@@ -39,7 +39,8 @@ const FILLABLE_SHAPE_KINDS = new Set(
 );
 
 export class Whiteboard {
-  constructor({ canvas, allowYouTubePlayback = true, allowVideoPlayback = true }) {
+  constructor({ canvas, allowYouTubePlayback = true, allowVideoPlayback = true, preview = false }) {
+    this.preview = preview;
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d");
     this._eventDisposers = [];
@@ -179,7 +180,7 @@ export class Whiteboard {
     this.pinchWorld = { x: 0, y: 0 };         // ピンチ中心のワールド座標
 
     // テキスト編集用オーバーレイ
-    this.textEditor = this._createTextEditor();
+    this.textEditor = preview ? null : this._createTextEditor();
     this.editingObj = null; // 編集中の text オブジェクト
     this.editingTableCell = null;
     this.youtubePlayerLayer = this._createYouTubePlayerLayer();
@@ -216,7 +217,7 @@ export class Whiteboard {
     this.isBoardDirty = false;      // 未保存の変更があるか？
     this.onDirtyChange = null;      // (isDirty:boolean) => void
 
-    this._attachEvents();
+    if (!preview) this._attachEvents();
 
     // ★ 保留中のオブジェクト（教員からの書き込みプレビュー用）
     this.pendingData = null; // { strokes: [], objects: [] }
@@ -3854,14 +3855,14 @@ export class Whiteboard {
   }
 
   fitContent({ left = 16, top = 16, right = 16, bottom = 16 } = {}) {
-    const area = this.canvas.getBoundingClientRect();
+    const area = this.preview ? this.canvas : this.canvas.getBoundingClientRect();
     const width = area.width - left - right, height = area.height - top - bottom;
     if (width <= 0 || height <= 0) return false;
     const objects = this.bgCanvas.width && this.bgCanvas.height
       ? [...this.objects, { x: 0, y: 0, width: this.bgCanvas.width, height: this.bgCanvas.height }]
       : this.objects;
     const box = this.contentBounds(objects, this.strokes, true);
-    this.scale = box ? Math.max(.2, Math.min(1, width / box.width, height / box.height)) : 1;
+    this.scale = box ? Math.max(this.preview ? .001 : .2, Math.min(this.preview ? 2 : 1, width / box.width, height / box.height)) : 1;
     this.offsetX = box ? left + width / 2 - (box.x + box.width / 2) * this.scale : 0;
     this.offsetY = box ? top + height / 2 - (box.y + box.height / 2) * this.scale : 0;
     this.render();

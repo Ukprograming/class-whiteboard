@@ -1,4 +1,4 @@
-import { formApi } from "./form-api.js?v=forms-20260830&form-history=20260831&form-images=20260901&history-delete=20260904&auth-singleton=20260904&auth-load=20260905&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&individual-boards=20261221&classroom-ui=20261221";
+import { formApi } from "./form-api.js?v=forms-20260830&form-history=20260831&form-images=20260901&history-delete=20260904&auth-singleton=20260904&auth-load=20260905&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&individual-boards=20261221&classroom-ui=20261221&library=20261221";
 
 const QUESTION_LABELS = { text: "自由記述", single_choice: "1つ選択", multiple_choice: "複数選択可" };
 
@@ -272,7 +272,7 @@ export function initStudentForms({ socket, getClassCode, onOpen } = {}) {
       submit.disabled = true;
       savedLabel.textContent = "送信中…";
       setStatus("");
-      const response = await formApi.submitResponse({ runId: activeRun.id, questionId: question.id, answerText, selectedOptionIds });
+      const response = await formApi.submitResponse({ classCode: getClassCode(), runId: activeRun.id, questionId: question.id, answerText, selectedOptionIds });
       field.saved = response;
     } catch (error) {
       if (answerFields.get(question.id) !== field) return;
@@ -335,7 +335,7 @@ export function initStudentForms({ socket, getClassCode, onOpen } = {}) {
       selectedHistoryRunId = runSummary.id;
       historyList.innerHTML = "";
       historyList.appendChild(createEmptyState("回答を読み込んでいます…"));
-      const [run, responses] = await Promise.all([formApi.getRun(runSummary.id), formApi.getMyResponses(runSummary.id)]);
+      const [run, responses] = await Promise.all([formApi.getRun(runSummary.id), formApi.getMyResponses(runSummary.id, getClassCode())]);
       if (selectedHistoryRunId !== runSummary.id) return;
       const responseMap = new Map(responses.map((response) => [response.run_question_id, response]));
       historyList.innerHTML = "";
@@ -387,7 +387,7 @@ export function initStudentForms({ socket, getClassCode, onOpen } = {}) {
 
   async function refreshHistory() {
     try {
-      historyRuns = await formApi.listMyRunHistory();
+      historyRuns = await formApi.listMyRunHistory(getClassCode());
       updateChip();
       if (currentView === "history" && !selectedHistoryRunId) renderHistoryList();
       return historyRuns;
@@ -417,7 +417,7 @@ export function initStudentForms({ socket, getClassCode, onOpen } = {}) {
       }
       const isNew = run.id !== activeRun?.id;
       const previous = new Map([...answerFields].map(([id, field]) => [id, field.saved]));
-      const responses = await formApi.getMyResponses(run.id);
+      const responses = await formApi.getMyResponses(run.id, classCode);
       if (token !== refreshToken) return null;
       activeRun = run;
       if (isNew) {

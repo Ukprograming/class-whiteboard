@@ -37,8 +37,7 @@ const server = http.createServer((req, res) => {
     });
     await page.goto(`http://127.0.0.1:${server.address().port}/teacher.html`);
     await page.waitForFunction(() => window.teacherBoard);
-    // Open the existing menu through the DOM because it is hidden behind its toolbar toggle.
-    await page.locator('#teacherManageClassesBtn').evaluate(button => button.click());
+    await page.getByText('クラス・生徒管理', { exact: true }).filter({ visible: true }).first().click();
     await page.waitForFunction(() => !document.getElementById('deleteClassBtn').disabled);
     await page.locator('#deleteClassBtn').click();
     await page.locator('#managementDeletionDialog').waitFor({ state: 'visible' });

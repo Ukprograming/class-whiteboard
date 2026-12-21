@@ -1,0 +1,134 @@
+/* The library uses the same one-row chrome as the board, without page tools. */
+body[data-library] :is(.floating-sidebar,.floating-bottom-right,.compact-page-nav,#pageMenuBtn,#contextMenu,.floating-palette),
+body[data-library="classes"] .floating-topbar { display:none !important }
+body[data-library] :is(#boardContainer,#studentViewContainer,#notebookViewContainer,.page-toolbar) { visibility:hidden !important }
+body[data-library] .mode-switcher .mode-btn { background:white !important; color:var(--cw-text) !important; box-shadow:none !important }
+body[data-library="files"] #fileMenuBtn { color:var(--cw-accent); background:var(--cw-accent-soft) }
+body[data-library] .floating-topbar { z-index:200 }
+@media (min-width:1200px) {
+  body[data-library="files"] .floating-topbar .class-status-pill[data-identity] { max-width:220px }
+}
+body[data-library="classes"] #classManagementBackdrop { z-index:210 }
+.app-root .management-deletion-dialog .delete-students-footer button {
+  flex:none; width:auto; min-width:max-content; font-size:15px; padding:10px 12px;
+}
+.class-library {
+  position:fixed; inset:0; z-index:80; overflow:auto; overscroll-behavior:contain;
+  padding:0 clamp(18px, 2.7vw, 50px) 40px; background:var(--cw-bg);
+  font-size:16px; line-height:1.5; color:var(--cw-text); touch-action:pan-y;
+}
+body[data-library="files"] .class-library { top:var(--ui-header-bottom); padding-top:10px }
+body.chrome-hidden[data-library="files"] .class-library { top:60px }
+.class-library :is(h1,h2,h3,p), .lib-link h2 { margin:0; color:var(--cw-text) }
+.class-library :is(h1,h2) { font-size:clamp(23px,2.1vw,34px); line-height:1.35; font-weight:750 }
+.class-library h3 { font-size:clamp(17px,1.55vw,22px); margin:22px 0 14px }
+.class-library button { font:inherit; text-align:left; color:inherit; min-width:0 }
+.class-library :is(button,summary), .lib-link button { touch-action:manipulation; transition:background-color .14s,border-color .14s,box-shadow .14s }
+.class-library .app-icon { width:1.25em; height:1.25em; flex-shrink:0 }
+.lib-mast,.lib-brand,.lib-title,.lib-actions,.lib-path,.lib-tabs,.lib-body,.lib-caption,.lib-student { display:flex; align-items:center; gap:14px }
+.lib-mast,.lib-title { justify-content:space-between }
+.lib-mast { min-height:70px; border-bottom:1px solid var(--cw-line-strong); gap:8px }
+.lib-brand { font-size:clamp(18px,2vw,28px); font-weight:800; gap:10px; letter-spacing:-.03em }
+.lib-brand .app-icon { color:var(--cw-accent); width:1.35em; height:1.35em }
+.lib-account { position:relative }
+.lib-account summary { list-style:none; cursor:pointer }
+.lib-account summary::-webkit-details-marker { display:none }
+.lib-account summary .material-symbols-rounded:last-child { transform:rotate(90deg) }
+.lib-account-actions { position:absolute; top:calc(100% + 6px); right:0; z-index:1; padding:6px; background:white; border-radius:14px; box-shadow:var(--cw-shadow); width:max-content }
+.lib-account-actions button { display:flex; width:100%; border:none; box-shadow:none }
+.lib-title { margin:24px 0; flex-wrap:wrap }
+.lib-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:clamp(12px,1.4vw,24px) }
+.lib-grid .lib-message { grid-column:1/-1 }
+.class-library :is(.lib-card,.lib-folder,.lib-action),.lib-link .lib-action,.lib-roster,.lib-search,.lib-select,.lib-link input {
+  border:1px solid var(--cw-line); background:white; border-radius:var(--cw-radius);
+  box-shadow:var(--cw-shadow-soft); color:var(--cw-text);
+}
+.class-library .lib-card { padding:0; overflow:hidden; display:flex; flex-direction:column; width:100%; height:100% }
+.lib-card img,.lib-preview { width:100%; display:block; background:white; border-bottom:1px solid var(--cw-line); aspect-ratio:2.2; object-fit:cover; image-rendering:auto }
+.lib-class-caption { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 10px; padding:13px 20px; align-items:center; width:100%; box-sizing:border-box }
+.lib-class-caption strong { font-size:clamp(18px,1.8vw,26px); line-height:1.4; overflow-wrap:anywhere }
+.lib-class-caption small,.lib-caption :is(time,small),.lib-student small { font-size:.93em; color:var(--cw-muted) }
+.lib-class-caption .material-symbols-rounded { grid-column:2; grid-row:1/3; font-size:21px }
+.class-library .lib-action,.lib-link .lib-action,.class-library .lib-folder {
+  display:inline-flex; font-size:16px; font-weight:650; gap:9px; align-items:center; padding:10px 16px; min-height:46px;
+  border-radius:11px; overflow-wrap:anywhere;
+}
+.class-library .lib-action.primary,.lib-link .lib-action.primary { background:var(--cw-accent); border-color:var(--cw-accent); color:white }
+.class-library .lib-action.primary:hover,.lib-link .lib-action.primary:hover { background:var(--cw-accent-strong) }
+.class-library :is(.lib-action:not(.primary),.lib-folder,.lib-card):hover { border-color:#82aaf3; box-shadow:0 5px 16px #246bf21c }
+.class-library :is(.lib-action:not(.primary),.lib-folder,.lib-student):hover { background:var(--cw-bg-soft) }
+.class-library .lib-folder { gap:16px; font-size:18px; padding:15px 20px }
+.lib-folder .material-symbols-rounded:first-child { color:var(--cw-accent); font-size:22px }
+.lib-folder .material-symbols-rounded:last-child { margin-left:auto }
+.lib-path { flex-wrap:wrap; gap:10px; font-weight:650; overflow-wrap:anywhere }
+.class-library .lib-back { display:inline-flex; align-items:center; gap:8px; color:var(--cw-accent-strong); border:none; background:transparent; padding:4px 0; text-decoration:underline; text-underline-offset:3px }
+.lib-folders-path { margin:0 0 20px }
+.lib-tabs { border-bottom:1px solid var(--cw-line-strong); margin:12px 0 26px; gap:24px }
+.class-library .lib-tab { font-size:clamp(16px,1.75vw,24px); font-weight:bold; background:none; padding:9px 12px 12px; border:none; border-bottom:4px solid transparent }
+.class-library .lib-tab[aria-pressed=true] { border-bottom-color:var(--cw-accent); color:var(--cw-accent-strong) }
+.lib-body { align-items:flex-start; gap:clamp(18px,2vw,38px); margin-top:22px }
+.lib-files { flex:1; min-width:0 }
+.lib-files .lib-title { margin-top:0; margin-bottom:20px }
+.lib-tabs .lib-actions { margin-left:auto }
+.lib-search,.lib-select,.lib-link input { box-sizing:border-box; padding:10px 16px; font-size:16px; border-radius:11px; height:46px; width:100%; min-width:0; box-shadow:none; border-color:var(--cw-line-strong) }
+.lib-search { width:clamp(210px,25vw,370px) }
+.lib-roster { padding:12px; width:clamp(210px,20vw,306px); box-sizing:border-box; position:sticky; top:2px }
+.lib-roster .lib-search { width:100% }
+.lib-names { max-height:max(160px,calc(100dvh - 334px)); overflow:auto; margin:10px -6px 0; overscroll-behavior:contain }
+.class-library .lib-student { padding:12px 10px; width:100%; min-height:48px; border:0; border-bottom:1px solid var(--cw-line); background:transparent; overflow-wrap:anywhere }
+.lib-student[aria-pressed=true] { background:var(--cw-accent-soft); color:var(--cw-accent-strong) }
+.lib-student .material-symbols-rounded { margin-left:auto; color:var(--cw-accent) }
+.lib-select { display:none }
+.lib-preview { aspect-ratio:5/3; display:grid; place-items:center; font-size:14px; color:var(--cw-muted); overflow:hidden }
+.lib-preview canvas { width:100% !important; height:100% !important; display:block; position:static !important; pointer-events:none }
+.lib-roster + .lib-files .lib-preview { aspect-ratio:1.22; background:white }
+.lib-roster + .lib-files canvas { object-fit:contain }
+.lib-caption { padding:12px 16px; gap:5px 10px; flex-wrap:wrap; width:100%; box-sizing:border-box }
+.lib-caption strong { font-size:clamp(16px,1.45vw,21px); overflow-wrap:anywhere; flex:1; min-width:9ch }
+.lib-caption time { font-size:14px; margin-left:auto }
+.lib-caption small { display:flex; align-items:center; gap:8px; flex-basis:100%; overflow-wrap:anywhere }
+.lib-message { padding:18px 0; color:var(--cw-muted) }
+.lib-link { width:min(410px,90vw); padding:26px; border:1px solid var(--cw-line); border-radius:18px; box-shadow:var(--cw-shadow); color:var(--cw-text) }
+.lib-link::backdrop { background:#132a5166 }
+.lib-link label { display:block; margin-top:12px; font-weight:650 }
+.lib-link input { margin-top:5px; font-weight:400 }
+.lib-link .lib-message { color:var(--cw-danger); margin:0 }
+.lib-link .lib-actions { justify-content:flex-end }
+@media(max-width:1080px) {
+  .lib-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .lib-classes { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  .lib-class-caption { padding:12px }
+  .lib-body:has(.lib-roster) .lib-actions { width:100% }
+}
+@media(max-width:780px) {
+  .class-library { padding:0 14px 28px; font-size:15px }
+  .lib-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .lib-body { flex-direction:column; margin-top:14px }
+  .lib-files,.lib-actions { width:100% }
+  .lib-actions .lib-search { flex:1 }
+  .lib-roster { padding:0; position:static; width:100%; display:flex; gap:8px; border:none; box-shadow:none; background:none }
+  .lib-roster .lib-search,.lib-select { width:calc(50% - 4px); display:block }
+  .lib-names { display:none }
+  .lib-title { margin:16px 0; gap:12px }
+  .lib-account summary { max-width:144px }
+  .lib-tabs { gap:10px; margin-bottom:14px; flex-wrap:wrap }
+  .lib-tabs .lib-actions { padding-bottom:12px }
+  .class-library .lib-tab { padding:7px 6px }
+  .class-library :is(.lib-action,.lib-folder) { font-size:14px; padding:10px; gap:6px }
+  .lib-caption { padding:10px }
+}
+@media(max-width:560px) {
+  .lib-grid { grid-template-columns:minmax(0,1fr) }
+  .lib-roster + .lib-files .lib-preview { aspect-ratio:5/3 }
+  .lib-classes { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .lib-class-caption { padding:9px; gap:3px }
+  .lib-class-caption strong { font-size:16px }
+  .lib-class-caption .material-symbols-rounded { font-size:14px }
+  .lib-path { gap:6px; font-size:14px }
+  .lib-account summary .material-symbols-rounded:first-child { display:none }
+  .lib-brand { font-size:16px; gap:5px }
+  .lib-mast { min-height:58px }
+  .lib-account summary { max-width:32vw }
+  .class-library h1 { font-size:20px }
+  .lib-link { padding:18px; box-sizing:border-box }
+}

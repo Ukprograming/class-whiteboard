@@ -414,7 +414,6 @@ function createSupabaseRealtimeBridge() {
       .from("students")
       .select("id, student_login_id")
       .eq("class_id", klass.id)
-      .eq("auth_user_id", userId)
       .eq("active", true)
       .maybeSingle();
     if (studentError) throw studentError;
@@ -575,6 +574,10 @@ function createSupabaseRealtimeBridge() {
       return false;
     }
 
+    if (role === "student" && membership.studentIdByLoginId.get(normalizeStudentLoginId(nickname)) !== membership.studentRecordId) {
+      dispatch("join-error", "このクラスの生徒IDを確認できませんでした。");
+      return false;
+    }
     state.role = role;
     state.classCode = classCode;
     state.classId = membership.classId;
@@ -1338,9 +1341,54 @@ export const authApi = {
     };
   },
 
+  async listStudentClasses() {
+    assertSupabase();
+    // RLS returns the signed-in registration plus verified links. Never match by name or ID.
+    const { data, error } = await supabase.from("students")
+      .select("id,student_login_id,display_name,classes!inner(id,class_code,name,archived)")
+      .eq("active", true).eq("classes.archived", false).order("created_at");
+    if (error) throw error;
+    return data.map(row => ({
+      ...row.classes, studentId: row.id, studentLoginId: row.student_login_id, displayName: row.display_name,
+    }));
+  },
+
+  async linkStudentClass({ classCode, studentLoginId, password }) {
+    const main = await getSessionOrThrow();
+    const email = studentAuthEmail(classCode, studentLoginId);
+    // Keep the main login, realtime connection and stored session completely separate.
+    const second = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: { storageKey: crypto.randomUUID(), persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    });
+    const { data, error } = await second.auth.signInWithPassword({ email, password });
+    if (error) throw new Error("追加するクラスのクラスコード、生徒ID、パスワードを確認してください。");
+    try {
+      const { data: registration, error: registrationError } = await second.from("students")
+        .select("id,classes!inner(class_code)")
+        .eq("auth_user_id", data.user.id).eq("active", true)
+        .eq("student_login_id", normalizeStudentLoginId(studentLoginId))
+        .eq("classes.class_code", normalizeClassCode(classCode)).eq("classes.archived", false)
+        .maybeSingle();
+      if (registrationError || !registration) throw new Error("追加できる生徒登録を確認できませんでした。");
+      const issued = await second.rpc("student_class_link", { action: "issue", proof: main.user.id });
+      if (issued.error || !issued.data) throw new Error("連携を開始できません。クラスの登録状況とサーバーの更新状況を確認してください。");
+      const joined = await supabase.rpc("student_class_link", { action: "join", proof: issued.data });
+      if (joined.error) throw new Error("すでに連携済みのアカウントや同じクラスは追加できません。");
+      saveStudentLoginHint({ classCode: normalizeClassCode(classCode), studentLoginId: normalizeStudentLoginId(studentLoginId) });
+    } finally {
+      await second.auth.signOut({ scope: "local" }).catch(() => {});
+    }
+  },
+
+  async unlinkStudentClass() {
+    const { error } = await supabase.rpc("student_class_link", { action: "leave" });
+    if (error) throw new Error("連携を解除できませんでした。");
+  },
+
   async signOut() {
     if (!supabase) return;
-    await supabase.auth.signOut();
+    const { error } = await supabase.auth.signOut({ scope: "local" });
+    if (error) throw error;
   },
 
   async getProfile() {
@@ -1586,14 +1634,10 @@ async function resolveOwner(payload) {
   if (payload.studentId) {
     query = query.eq("id", String(payload.studentId).trim());
   } else if (payload.nickname) {
-    const target = String(payload.nickname).trim();
-    query = query.or(`student_login_id.eq.${target},display_name.eq.${target}`);
-  } else {
-    const userId = await getCurrentUserId();
-    query = query.eq("auth_user_id", userId);
+    query = query.eq("student_login_id", normalizeStudentLoginId(payload.nickname));
   }
 
-  const { data, error } = await query.limit(1).maybeSingle();
+  const { data, error } = await query.maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("Student account not found.");
 
@@ -1925,6 +1969,38 @@ async function hydrateBoardAssets(boardData, options = {}) {
 export const boardApi = {
   enabled: supabaseEnabled,
 
+  async listLibrary(payload) {
+    const owner = await resolveOwner(payload);
+    const files = [];
+    // Fetch metadata only. Snapshot downloads are limited to visible cards.
+    const size = 200;
+    for (;;) {
+      const query = supabase.from("board_files")
+        .select("id,name,folder_path,updated_at,snapshot_path")
+        .eq("class_id", owner.classId)
+        .order("updated_at", { ascending: false }).order("id")
+        .range(files.length, files.length + size - 1);
+      const { data, error } = await applyOwnerFilter(query, owner);
+      if (error) throw error;
+      files.push(...data.map(row => ({
+        fileId: row.id, fileName: row.name, folderPath: normalizeFolderPath(row.folder_path),
+        lastUpdated: row.updated_at, snapshotPath: row.snapshot_path,
+      })));
+      if (data.length < size) return files;
+    }
+  },
+
+  async previewPage(file) {
+    if (!file.snapshotPath) throw new Error("保存内容がありません。");
+    const { data, error } = await supabase.storage.from(STORAGE_BUCKET).download(file.snapshotPath);
+    if (error) throw error;
+    const snapshot = JSON.parse(await data.text());
+    const page = snapshot.pages?.[0]?.boardData || snapshot;
+    // Never fetch audio/video streams or pages past the cover for a thumbnail.
+    page.objects = (page.objects || []).filter(obj => !["audio", "video", "timer"].includes(obj.kind));
+    return hydrateBoardAssets(page);
+  },
+
   async hydrateDraftAssets(boardData) {
     assertSupabase();
     return hydrateBoardAssets(boardData, { includeFailures: true });
@@ -2078,6 +2154,7 @@ export const boardApi = {
     let query = supabase
       .from("board_files")
       .select("id, name, snapshot_path")
+      .eq("class_id", owner.classId)
       .eq("id", payload.fileId)
       .limit(1);
 
@@ -2205,5 +2282,9 @@ export function saveStudentLoginHint(hint) {
     label: `${classCode} / ${studentLoginId}`,
     savedAt: new Date().toISOString(),
   });
-  localStorage.setItem(STUDENT_HINTS_KEY, JSON.stringify(current.slice(0, 20)));
+  try {
+    localStorage.setItem(STUDENT_HINTS_KEY, JSON.stringify(current.slice(0, 20)));
+  } catch {
+    // Optional hints must not turn a successful login or link into a failure.
+  }
 }

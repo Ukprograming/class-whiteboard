@@ -1,3 +1,26 @@
+# クラス一覧とファイル選択の画面確認
+
+2026-12-21　final result: passed (local browser, fixture data)
+
+承認されたモックと、Edge で表示した画面（1366 × 768、DPR 1）を左右に並べて確認しました。比較用画像は左右とも幅800pxに縮小しています。以下はローカルの確認用画像です。
+
+|確認した画面|モックと実装の比較|実装画面|幅390px|
+|---|---|---|---|
+|参加中のクラス|[比較](output/playwright/library/classes-comparison.png)|[生徒](output/playwright/library/classes.png)・[教員](output/playwright/library/teacher-classes.png)|[生徒](output/playwright/library/classes-mobile.png)|
+|自分のファイル|[比較](output/playwright/library/student-comparison.png)|[生徒](output/playwright/library/student.png)・[教員](output/playwright/library/teacher.png)|[生徒](output/playwright/library/student-mobile.png)|
+|教員が開いた生徒のフォルダ|[比較](output/playwright/library/roster-comparison.png)|[教員](output/playwright/library/roster.png)|[教員](output/playwright/library/roster-mobile.png)|
+
+モックの3列の配置、教科ごとに色を分けたイラスト、クラス選択後の共通ヘッダー、名簿とフォルダの位置を基準にしました。生徒には「クラスを追加」、教員には「クラス・生徒管理」を追加しました。狭い画面では名簿を検索欄と選択リストに切り替えます。ファイルの図はテスト用の保存データから描いた1ページ目です。
+
+- 初回の確認でサムネイル描画が非表示の編集欄に依存していました。プレビュー専用の描画では編集欄と入力イベントを初期化せず、実際のボードと別のキャンバスに描くよう修正しました。
+- クラス名の末尾にある学年と組を2行目へ分けました。幅の広い画面で氏名の末尾が欠けていたため、共通ヘッダーの表示幅も調整しました。教員の操作欄はタブの右側にまとめました。
+- 幅320、390、768、1024、1366pxで横方向のはみ出しを確認しました。幅320pxで管理ダイアログのボタンが欠ける問題を修正し、再確認しました。
+- ログイン後のクラス選択、連携失敗時の入力消去、2階層の移動、検索、サムネイルの再利用、空のクラスでの新規作成、名簿の連続切替、読み込み先、下書きの復元とキャンセルをローカルで確認しました。
+
+再実行には `npm run test:browser:library`、`npm run test:browser:teacher-draft`、`npm run test:browser:management-deletion`、`node scripts/test-classroom-ui-browser.cjs` を使います。外部サービスはテスト用の代替実装で、公開環境の認証や端末間通信、実機のタッチ操作は確認範囲外です。
+
+---
+
 # Clear Blue UI: design QA
 
 Date: 2026-09-18

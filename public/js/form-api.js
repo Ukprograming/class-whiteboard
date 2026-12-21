@@ -1,4 +1,4 @@
-import { managementApi, supabase, supabaseEnabled } from "./supabase-api.js?v=monitor-sync-20260819&realtime-scale=20260902&realtime-duplex=20260824&session-recovery=20260824&student-delete=20260826&forms=20260830&assignments=20260831&history-delete=20260904&auth-singleton=20260904&mode-presence=20260905&auth-load=20260905&media-background=20260910&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&management-delete=20260928&monitor-recovery=20260929&notebook-modal=20261023&individual-boards=20261221&classroom-ui=20261221";
+import { managementApi, supabase, supabaseEnabled } from "./supabase-api.js?v=monitor-sync-20260819&realtime-scale=20260902&realtime-duplex=20260824&session-recovery=20260824&student-delete=20260826&forms=20260830&assignments=20260831&history-delete=20260904&auth-singleton=20260904&mode-presence=20260905&auth-load=20260905&media-background=20260910&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&management-delete=20260928&monitor-recovery=20260929&notebook-modal=20261023&individual-boards=20261221&classroom-ui=20261221&library=20261221";
 
 const STORAGE_BUCKET = String(window.CLASS_WHITEBOARD_CONFIG?.storageBucket || "class-whiteboard").trim();
 const MAX_FORM_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -74,16 +74,13 @@ async function getClassByCode(classCode) {
   return data;
 }
 
-async function getCurrentStudent() {
+async function getCurrentStudent(classCode) {
   assertFormsEnabled();
-  const { data: userData, error: userError } = await supabase.auth.getUser();
-  if (userError || !userData.user) {
-    throw new Error(userError?.message || "生徒ログインが必要です。");
-  }
+  const klass = await getClassByCode(classCode);
   const { data, error } = await supabase
     .from("students")
     .select("id, class_id, student_login_id, display_name, active")
-    .eq("auth_user_id", userData.user.id)
+    .eq("class_id", klass.id)
     .eq("active", true)
     .maybeSingle();
   if (error) throw error;
@@ -425,9 +422,9 @@ export const formApi = {
     return data || [];
   },
 
-  async listMyRunHistory(limit = 100) {
+  async listMyRunHistory(classCode, limit = 100) {
     assertFormsEnabled();
-    const student = await getCurrentStudent();
+    const student = await getCurrentStudent(classCode);
     const { data, error } = await supabase
       .from("form_runs")
       .select("id, template_id, class_id, title, status, started_at, closed_at")
@@ -438,9 +435,9 @@ export const formApi = {
     return data || [];
   },
 
-  async getMyResponses(runId) {
+  async getMyResponses(runId, classCode) {
     assertFormsEnabled();
-    const student = await getCurrentStudent();
+    const student = await getCurrentStudent(classCode);
     const { data, error } = await supabase
       .from("form_responses")
       .select("id, run_id, run_question_id, answer_text, selected_option_ids, submitted_at, updated_at")
@@ -450,9 +447,9 @@ export const formApi = {
     return data || [];
   },
 
-  async submitResponse({ runId, questionId, answerText = null, selectedOptionIds = [] }) {
+  async submitResponse({ classCode, runId, questionId, answerText = null, selectedOptionIds = [] }) {
     assertFormsEnabled();
-    const student = await getCurrentStudent();
+    const student = await getCurrentStudent(classCode);
     const selected = Array.from(new Set(
       (selectedOptionIds || []).map((value) => String(value || "").trim()).filter(Boolean)
     ));

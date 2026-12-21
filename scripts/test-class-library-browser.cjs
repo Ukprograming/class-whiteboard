@@ -1,0 +1,125 @@
+// Local preview only. Auth, storage and realtime are fixtures.
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const server = require("./preview-clear-blue.cjs");
+const output = "output/playwright/library/";
+fs.mkdirSync(output, { recursive: true });
+async function run() {
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const origin = "http://127.0.0.1:" + server.address().port;
+  const browser = await chromium.launch({ channel:process.env.PLAYWRIGHT_CHANNEL || "msedge",headless:true });
+  const page = await browser.newPage({ viewport:{ width:1366, height:768 } });
+  const errors = [], joins = [], loads = [];
+  page.setDefaultTimeout(5500);
+  await page.route("**/*", route => route.request().url().startsWith(origin + "/") ? route.continue() : route.abort());
+  await page.exposeFunction("recordJoin", payload => joins.push(payload));
+  await page.exposeFunction("recordLoad", payload => loads.push(payload));
+  await page.route(origin+"/js/supabase-api.js*", async route => {
+    const response=await route.fetch();
+    const body=(await response.text())
+      .replace("async emit(name,payload){","async emit(name,payload){ if(['join-class','join-teacher'].includes(name)) await window.recordJoin(payload);")
+      .replace("loadBoard:async p=>({","loadBoard:async p=>(await window.recordLoad(p),{")
+      .replace("listLibrary:async p=>p.classCode","listLibrary:async p=>p.studentId==='student-2'?new Promise(resolve=>setTimeout(()=>resolve([]),350)):p.classCode");
+    await route.fulfill({response,body});
+  });
+  await page.addInitScript(()=>{window.pdfjsLib={GlobalWorkerOptions:{}}});
+  page.on("pageerror", e => { errors.push(e.message); console.log(e.stack); });
+  page.on("console", e => { if (e.type()==="error" && !e.text().includes("ERR_FAILED")) console.log(e.text().slice(0,190)); });
+  page.on("dialog", d => { console.log(d.message()); void d.accept(); });
+  const shot = async name => page.screenshot({path:output + name + ".png"});
+  const size = async width => {
+    await page.setViewportSize({ width, height:width===320?568:768 });
+    await page.waitForTimeout(120);
+    const overflow = await page.locator("#classLibrary").evaluate(n=>n.scrollWidth-n.clientWidth);
+    assert(overflow<=1,"library overflows at "+width+"px by "+overflow);
+  };
+  const enter = async () => {
+    await page.locator(".lib-class").first().click();
+    await page.waitForSelector(".lib-preview canvas");
+  };
+  try {
+    await page.goto(origin + "/student.html?login=1");
+    await page.fill("#loginClassCode","DEMO");
+    await page.fill("#loginNickname","04");
+    await page.fill("#loginStudentPassword","preview1");
+    await page.click("#studentLoginForm button[type=submit]");
+    await page.waitForSelector(".lib-class");
+    assert.equal(joins.length,0);
+    assert.equal(await page.locator(".lib-class").count(),6);
+    await page.waitForFunction(()=>Array.from(document.querySelectorAll(".lib-class img")).every(n=>n.naturalWidth>0));
+    await shot("classes");
+    await page.getByText("クラスを追加",{exact:true}).click();
+    await page.waitForSelector(".lib-link[open]");
+    await page.fill('.lib-link [name="classCode"]', "OTHER");
+    await page.fill('.lib-link [name="studentLoginId"]', "99");
+    await page.fill('.lib-link [name="password"]', "fixture-only");
+    await page.getByText("連携して追加",{exact:true}).click();
+    await page.waitForSelector(".lib-link .lib-message:text('プレビューでは連携できません')");
+    assert.equal(await page.inputValue('.lib-link [name="password"]'), "");
+    await page.keyboard.press("Escape");
+    await size(390); await shot("classes-mobile"); await size(320); await size(1366);
+    await enter();
+    assert.equal(joins.at(-1).nickname,"04");
+    await page.waitForTimeout(300);
+    await shot("student");
+    await size(390); await shot("student-mobile"); await size(320); await size(768); await size(1366);
+    const cover = await page.waitForSelector(".lib-file:first-child canvas");
+    await page.fill(".lib-files input","自由");
+    assert.equal(await page.locator(".lib-file").count(),1);
+    await page.fill(".lib-files input","存在しないファイル");
+    assert.equal(await page.locator(".lib-results .lib-message").textContent(),"該当するファイルがありません。");
+    await page.fill(".lib-files input","");
+    await page.waitForSelector(".lib-file:first-child canvas");
+    assert(await cover.evaluate(n=>n === document.querySelector(".lib-file:first-child canvas")), "search must reuse the existing cover");
+    await page.locator(".lib-folder").filter({hasText:"力学"}).click();
+    await page.locator(".lib-folder").filter({hasText:"運動"}).click();
+    assert.equal(await page.locator(".lib-file").count(),3);
+    await page.locator(".lib-file").first().click();
+    await page.waitForSelector("#classLibrary",{state:"hidden"});
+    assert.equal(loads.at(-1).folderPath,"力学/運動");
+    assert.equal(await page.evaluate(()=>document.querySelector("#whiteboard").whiteboardInstance.objects[0].text),"運動と力");
+    await page.click("#fileMenuBtn"); await page.click("#studentLoadBoardBtn");
+    await page.locator(".lib-back").first().click();
+    await page.waitForSelector(".lib-class");
+    await page.locator(".lib-class").nth(1).click();
+    await page.waitForSelector(".lib-results .lib-message");
+    assert.equal(joins.at(-1).classCode,"MATH2");
+    await page.click(".lib-title .primary");
+    await page.waitForSelector("#classLibrary",{state:"hidden"});
+    await page.goto(origin+"/teacher.html");
+    await page.waitForSelector(".lib-class");
+    assert.equal(joins.length,2);
+    await shot("teacher-classes");
+    await enter(); await shot("teacher");
+    await size(320); await size(768); await size(1366);
+    await page.getByText("生徒のファイル",{exact:true}).click();
+    await page.locator(".lib-student").nth(1).click();
+    await page.locator(".lib-student").nth(3).click();
+    await page.waitForTimeout(450);
+    await page.locator(".lib-folder").filter({hasText:"力学"}).click();
+    await page.locator(".lib-folder").filter({hasText:"運動"}).click();
+    await page.waitForSelector(".lib-preview canvas");
+    await shot("roster");
+    await size(390); await shot("roster-mobile"); await size(320); await size(768); await size(1024); await size(1366);
+    await page.locator(".lib-file").first().click();
+    await page.waitForSelector("#classLibrary",{state:"hidden"});
+    assert.equal(loads.at(-1).role,"student");
+    assert.equal(loads.at(-1).nickname,"04");
+    assert.equal(loads.at(-1).studentId,"student-4");
+    await page.click("#fileMenuBtn"); await page.click("#teacherOpenLoadDialogBtn");
+    await page.locator(".lib-tab").first().click();
+    await page.locator(".lib-file").first().click();
+    assert.equal(loads.at(-1).role,"teacher");
+    await page.click("#fileMenuBtn"); await page.click("#teacherOpenLoadDialogBtn");
+    await page.click("#teacherModeStudentView");
+    await page.waitForSelector("#studentViewContainer");
+    assert(await page.locator("#classLibrary").isHidden());
+    assert.deepEqual(errors,[]);
+    console.log("Class tiles, login, folders, search, empty state, new board, roster race, owner routing, mode switch and widths passed.");
+  } catch(error) {
+    await shot("failure");
+    throw error;
+  } finally { await browser.close(); }
+}
+run().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>server.close());

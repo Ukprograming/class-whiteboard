@@ -1,8 +1,8 @@
 // public/js/teacher.js
-import { initBoardUI } from "./board-ui.js?v=tool-settings-20260818c&draw-style=20260824&highlighter-settings=20260824&png-stamps=20260824&modal-tool-scope=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&forms=20260830b&youtube=20260831b&camera-tool=20260902b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&insert-auto-select=20260905&zoom-step=20260909&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911b&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&independent-controls=20260918&laser=20260922&compact-pages=20260923&shape-recognition=20260924c&stamp-refresh=20260924&monitor-recovery=20260929&camera-layout=20260930&individual-boards=20261221&classroom-ui=20261221";
-import { Whiteboard } from "./whiteboard.js?v=tool-settings-20260818c&draw-style=20260824&modal-highlighter-width=20260824&asset-lifecycle=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&youtube=20260831b&multi-select=20260901b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&laser=20260922&shape-recognition=20260924c&arrow-tip=20260924&stamp-refresh=20260924&monitor-recovery=20260929&individual-boards=20261221&classroom-ui=20261221";
+import { initBoardUI } from "./board-ui.js?v=tool-settings-20260818c&draw-style=20260824&highlighter-settings=20260824&png-stamps=20260824&modal-tool-scope=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&forms=20260830b&youtube=20260831b&camera-tool=20260902b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&insert-auto-select=20260905&zoom-step=20260909&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911b&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&independent-controls=20260918&laser=20260922&compact-pages=20260923&shape-recognition=20260924c&stamp-refresh=20260924&monitor-recovery=20260929&camera-layout=20260930&individual-boards=20261221&classroom-ui=20261221&library=20261221";
+import { Whiteboard } from "./whiteboard.js?v=tool-settings-20260818c&draw-style=20260824&modal-highlighter-width=20260824&asset-lifecycle=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&youtube=20260831b&multi-select=20260901b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&laser=20260922&shape-recognition=20260924c&arrow-tip=20260924&stamp-refresh=20260924&monitor-recovery=20260929&individual-boards=20261221&classroom-ui=20261221&library=20261221";
 import { renderStampPalette } from "./stamps.js?v=png-reaction-stamps-20260824&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&stamp-refresh=20260924";
-import { assignmentApi, authApi, boardApi, createRealtimeBridge, managementApi, supabaseEnabled } from "./supabase-api.js?v=monitor-sync-20260819&realtime-scale=20260902&realtime-duplex=20260824&session-recovery=20260824&student-delete=20260826&forms=20260830&assignments=20260831&history-delete=20260904&auth-singleton=20260904&mode-presence=20260905&auth-load=20260905&media-background=20260910&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&management-delete=20260928&monitor-recovery=20260929&notebook-modal=20261023&individual-boards=20261221&classroom-ui=20261221";
+import { assignmentApi, authApi, boardApi, createRealtimeBridge, managementApi, supabaseEnabled } from "./supabase-api.js?v=monitor-sync-20260819&realtime-scale=20260902&realtime-duplex=20260824&session-recovery=20260824&student-delete=20260826&forms=20260830&assignments=20260831&history-delete=20260904&auth-singleton=20260904&mode-presence=20260905&auth-load=20260905&media-background=20260910&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&management-delete=20260928&monitor-recovery=20260929&notebook-modal=20261023&individual-boards=20261221&classroom-ui=20261221&library=20261221";
 import {
   canAcceptTeacherBoardSnapshot,
   isMatchingMonitorRequest,
@@ -11,12 +11,11 @@ import {
 import { recordDiagnostic } from "./diagnostics.mjs?v=monitor-recovery-20260929";
 import { createStudentTileRegistry } from "./student-tile-registry.mjs?v=student-tiles-20260930&classroom-ui=20261221";
 import {
-  getSelectedTeacherClass,
   removeTeacherClassHints,
   saveTeacherClassHints,
   setSelectedTeacherClass,
 } from "./teacher-class-storage.js?v=teacher-auth-split-20260712&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&management-delete=20260928";
-import { initTeacherForms } from "./teacher-forms.js?v=forms-20260830b&form-privacy=20260831&form-excel-history=20260831&form-images=20260901&history-delete=20260904&auth-singleton=20260904&auth-load=20260905&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&individual-boards=20261221&classroom-ui=20261221";
+import { initTeacherForms } from "./teacher-forms.js?v=forms-20260830b&form-privacy=20260831&form-excel-history=20260831&form-images=20260901&history-delete=20260904&auth-singleton=20260904&auth-load=20260905&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&individual-boards=20261221&classroom-ui=20261221&library=20261221";
 import { replaceMaterialIcons } from "./ui-icons.js?v=forms-20260830b&assignments=20260831&camera-tool=20260902b&media-file=20260904&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&redo-login=20260917&clear-blue=20260917&classroom-ui=20261221";
 import { mergeAssignmentBoardRows } from "./assignment-utils.mjs?v=assignment-board-id-20260901&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
 import {
@@ -29,6 +28,7 @@ import {
   normalizeTeacherDraftIdentity,
 } from "./teacher-draft-store.mjs?v=teacher-draft-recovery-20260915&draft-recovery=20260915&management-delete=20260928";
 import { initManagementDeletion } from "./management-deletion.js?v=20260928";
+import { createClassLibrary } from "./class-library.mjs?v=20261221";
 
 async function requireSupabaseTeacher() {
   if (!supabaseEnabled) return null;
@@ -778,13 +778,14 @@ async function activateTeacherClass(classCode, options = {}) {
   if (classCodeInput) classCodeInput.value = code;
   if (statusLabel) statusLabel.textContent = `クラスコード ${code} で待機中…`;
 
-  if (options.restoreDraft === true) {
-    await restoreTeacherDraft(code);
+  const joined = await socket.emit("join-teacher", { classCode: code });
+  if (joined === false) {
+    currentClassCode = null;
+    throw new Error("クラスに参加できませんでした。");
   }
-
-  await socket.emit("join-teacher", { classCode: code });
   await socket.emit("teacher-start-class", { classCode: code });
   await socket.emit("joinAsTeacher", { classCode: code });
+  if (options.restoreDraft === true) await restoreTeacherDraft(code);
   await teacherForms.refreshForClass();
   return true;
 }
@@ -808,24 +809,34 @@ socket.on("realtime-reconnected", () => {
   }
 });
 
+let teacherLibrary;
 async function autoJoinClassFromSession() {
   if (supabaseEnabled) {
-    try {
-      const classes = await managementApi.listClasses();
-      saveTeacherClassHints(classes);
-      const selectedCode = getSelectedTeacherClass();
-      const selectedClass = classes.find(
-        (klass) => String(klass.class_code || "").toUpperCase() === selectedCode
-      );
-      if (!selectedClass) return;
-
-      await activateTeacherClass(selectedClass.class_code, { restoreDraft: true });
-      if (selectedClass.name && statusLabel?.parentElement) statusLabel.parentElement.dataset.identity = selectedClass.name;
-    } catch (error) {
-      console.error("Failed to load the selected teacher class", error);
-    }
+    teacherLibrary = createClassLibrary({
+      teacher: true, name: authenticatedTeacherProfile?.display_name,
+      auth: authApi, board: teacherBoard, api: boardApi, management: managementApi,
+      manage: openClassManagement,
+      leave: leaveTeacherClass,
+      async getClasses() {
+        const classes = await managementApi.listClasses();
+        saveTeacherClassHints(classes);
+        return classes;
+      },
+      async enter(klass) {
+        if (!await activateTeacherClass(klass.class_code, { restoreDraft: true })) return false;
+        if (klass.name && statusLabel?.parentElement) {
+          statusLabel.parentElement.dataset.identity = klass.name.match(/[0-9０-９]+年[^\s]+組$/u)?.[0] || klass.name;
+        }
+        return true;
+      },
+      open: (file, student) => teacherLoadBoardInternal(file.folderPath, file.fileId, { student, silent: true }),
+      create: folder => createNewTeacherBoard(folder),
+      boardMode: () => setTeacherViewMode("whiteboard"),
+    });
+    await teacherLibrary.home();
     return;
   }
+  delete document.body.dataset.library;
   try {
     const res = await fetch("./api/teacher/session", {
       method: "GET",
@@ -1624,7 +1635,7 @@ async function teacherSaveBoardInternal(folderPath, fileName, overwriteFileId, o
 
 
 
-async function teacherLoadBoardInternal(folderPath, fileId) {
+async function teacherLoadBoardInternal(folderPath, fileId, options = {}) {
   if (!currentClassCode) {
     alert("先にクラスコードを入力して「開始」してください。");
     return;
@@ -1648,11 +1659,10 @@ async function teacherLoadBoardInternal(folderPath, fileId) {
     return;
   }
 
-  const isStudentScope =
-    boardScopeMode === "student" &&
-    boardScopeStudentNickname.trim() !== "";
-
-  if (boardScopeMode === "student" && !isStudentScope) {
+  const fromLibrary = Object.hasOwn(options, "student");
+  const isStudentScope = fromLibrary ? !!options.student : boardScopeMode === "student";
+  const studentLoginId = fromLibrary ? options.student?.student_login_id : boardScopeStudentNickname;
+  if (isStudentScope && !studentLoginId?.trim()) {
     alert("生徒ボードを開くには、ニックネームを入力してください。");
     return;
   }
@@ -1666,7 +1676,10 @@ async function teacherLoadBoardInternal(folderPath, fileId) {
     folderPath: (folderPath || "").trim(),
     fileId,
   };
-  if (isStudentScope) payload.nickname = boardScopeStudentNickname.trim();
+  if (isStudentScope) {
+    payload.nickname = studentLoginId.trim();
+    if (options.student) payload.studentId = options.student.id;
+  }
 
   try {
     let json;
@@ -1697,7 +1710,8 @@ async function teacherLoadBoardInternal(folderPath, fileId) {
       folderPath: payload.folderPath,
     });
     closeBoardDialog();
-    alert("ホワイトボードを読み込みました。");
+    if (!options.silent) alert("ホワイトボードを読み込みました。");
+    return true;
   } catch (err) {
     if (revision !== boardDialogRevision) return;
     console.error(err);
@@ -1773,7 +1787,10 @@ if (teacherOpenLoadDialogBtn) {
       alert("別のファイルを開くには、先に課題チェックを終了してください。");
       return;
     }
-    openBoardDialog("load");
+    if (!teacherLibrary) return openBoardDialog("load");
+    document.getElementById("fileMenuDropdown")?.classList.add("hidden");
+    setTeacherViewMode("whiteboard");
+    teacherLibrary.showFiles();
   });
 }
 
@@ -1850,7 +1867,7 @@ async function resetTeacherBoardForNewFile(options = {}) {
   if (previousDraftIdentity) await teacherDraftStore.clear(previousDraftIdentity);
 }
 
-async function createNewTeacherBoard() {
+async function createNewTeacherBoard(folder = "") {
   document.getElementById("fileMenuDropdown")?.classList.add("hidden");
   if (assignmentReviewState) {
     alert("新しいホワイトボードを作成するには、先に課題チェックを終了してください。");
@@ -1865,7 +1882,12 @@ async function createNewTeacherBoard() {
     if (choice === "cancel") return;
     if (choice === "save") {
       if (!currentBoardFileId || !currentBoardFileName) {
-        openBoardDialog("save", { onSaveSuccess: resetTeacherBoardForNewFile });
+        openBoardDialog("save", { async onSaveSuccess() {
+          await resetTeacherBoardForNewFile();
+          lastUsedFolderPath = folder;
+          teacherLibrary?.close();
+          setTeacherViewMode("whiteboard");
+        } });
         return;
       }
       const saved = await teacherSaveBoardInternal(
@@ -1879,9 +1901,16 @@ async function createNewTeacherBoard() {
   }
 
   await resetTeacherBoardForNewFile();
+  lastUsedFolderPath = folder;
+  return true;
 }
 
-teacherNewBoardBtn?.addEventListener("click", () => void createNewTeacherBoard());
+teacherNewBoardBtn?.addEventListener("click", async () => {
+  if (await createNewTeacherBoard()) {
+    teacherLibrary?.close();
+    setTeacherViewMode("whiteboard");
+  }
+});
 
 async function confirmTeacherBoardChange(message) {
   if (!teacherBoard?.isBoardDirty) return true;
@@ -2347,6 +2376,7 @@ async function startAssignmentReview(assignment, classId) {
       },
     };
     setAssignmentCheckDialogOpen(false);
+    teacherLibrary?.close();
     setTeacherViewMode("whiteboard");
     teacherDefaultModeSwitcher?.classList.add("hidden");
     assignmentReviewSwitcher?.classList.remove("hidden");
@@ -2621,14 +2651,14 @@ async function renderManagedStudents() {
   if (classManagementBusy) setClassManagementBusy(true);
 }
 
-async function refreshClassManagement() {
+async function refreshClassManagement(preferredClassId) {
   if (!supabaseEnabled) {
     setClassManagementStatus("Supabase の公開設定を入力してから利用できます。", true);
     return;
   }
   setClassManagementBusy(true);
   try {
-    const previouslySelectedClassId = classManagementClassSelect?.value;
+    const previouslySelectedClassId = preferredClassId || classManagementClassSelect?.value;
     managedClasses = await managementApi.listClasses();
     saveTeacherClassHints(managedClasses);
     if (classManagementClassSelect) {
@@ -2672,6 +2702,7 @@ function closeClassManagement() {
   classManagementBackdrop.classList.remove("show");
   classManagementBackdrop.style.display = "none";
   classManagementBackdrop.setAttribute("aria-hidden", "true");
+  if (teacherLibrary?.inHome) void teacherLibrary.home();
 }
 
 if (teacherManageClassesBtn) teacherManageClassesBtn.addEventListener("click", openClassManagement);
@@ -2841,9 +2872,9 @@ if (classManagementCreateClassForm) {
       classManagementClassName.value = "";
       classManagementClassCode.value = "";
       saveTeacherClassHints(result.class);
-      await activateTeacherClass(result.class.class_code);
+      if (!teacherLibrary) await activateTeacherClass(result.class.class_code);
+      await refreshClassManagement(result.class.id);
       setClassManagementStatus(`「${result.class.name}」を作成しました。`);
-      await refreshClassManagement();
     } catch (error) {
       setClassManagementStatus(error.message || "クラスを作成できませんでした。", true);
     } finally {
@@ -2964,38 +2995,39 @@ if (deleteStudentsForm) {
 // ----- 退室ボタン処理（新規追加）-----
 // ========= 退室ボタン（追加） =========
 const leaveClassBtn = document.getElementById("leaveClassBtn");
-if (leaveClassBtn) {
-  leaveClassBtn.addEventListener("click", async () => {
-    if (!currentClassCode) {
-      alert("現在参加しているクラスはありません。");
-      return;
-    }
+async function leaveTeacherClass() {
+  if (!currentClassCode) {
+    alert("現在参加しているクラスはありません。");
+    return;
+  }
 
-    const leavingDraftIdentity = getCurrentTeacherDraftIdentity();
-    const canLeave = await confirmTeacherBoardChange(
-      "退室する前に、現在のホワイトボードを保存しますか？"
-    );
-    if (!canLeave) return;
+  const leavingDraftIdentity = getCurrentTeacherDraftIdentity();
+  const canLeave = await confirmTeacherBoardChange(
+    "退室する前に、現在のホワイトボードを保存しますか？"
+  );
+  if (!canLeave) return;
 
-    // サーバ側に退室を通知
-    await socket.emit("leave-class");
-    beginTeacherBoardLifecycleChange();
-    currentClassCode = null;
-    role = null;
-    if (leavingDraftIdentity) await teacherDraftStore.clear(leavingDraftIdentity);
+  // サーバ側に退室を通知
+  await socket.emit("leave-class");
+  beginTeacherBoardLifecycleChange();
+  currentClassCode = null;
+  role = null;
+  if (leavingDraftIdentity) await teacherDraftStore.clear(leavingDraftIdentity);
 
-    // クライアント側の状態リセット
-    if (statusLabel) {
-      statusLabel.textContent = "退室しました";
-    }
-    if (classCodeInput) {
-      classCodeInput.value = "";
-    }
+  // クライアント側の状態リセット
+  if (statusLabel) {
+    statusLabel.textContent = "退室しました";
+  }
+  if (classCodeInput) {
+    classCodeInput.value = "";
+  }
 
-    // ★ ログイン画面へ移動（URLはプロジェクトに合わせて変更）
-    window.location.href = "./teacher-login.html";
-  });
+  if (teacherLibrary) {
+    teacherBoard.markSaved();
+    location.reload();
+  } else window.location.href = "./teacher-login.html";
 }
+leaveClassBtn?.addEventListener("click", leaveTeacherClass);
 
 
 

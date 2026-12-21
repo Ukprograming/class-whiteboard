@@ -14,6 +14,7 @@ export const authApi = {
 };
 export const boardApi = {
   enabled: true,
+  listLibrary: async () => [],
   hydrateDraftAssets: async boardData => ({ boardData, failedAssetPaths: [] }),
   listFolders: async () => ({ ok: true, folders: [] }),
   listBoards: async () => ({ ok: true, files: [] }),
@@ -63,7 +64,13 @@ async function main() {
       if (!sessionStorage.getItem('classWhiteboard.teacherSelectedClass.v1')) sessionStorage.setItem('classWhiteboard.teacherSelectedClass.v1', 'TEST');
     });
     const url = `http://127.0.0.1:${server.address().port}/teacher.html`;
+    async function enterClass(index=0) {
+      await page.locator('.lib-class').nth(index).click();
+      await page.waitForSelector('.lib-files');
+      await page.click('#teacherModeWhiteboard');
+    }
     await page.goto(url);
+    await enterClass();
     await page.waitForFunction(() => window.teacherBoard && document.getElementById('teacherStatus')?.textContent.includes('TEST'));
     await page.evaluate(() => {
       const draft = teacherBoard.exportBoardData();
@@ -72,6 +79,7 @@ async function main() {
     });
     await page.waitForTimeout(800);
     await page.reload();
+    await enterClass();
     await page.waitForFunction(() => window.teacherBoard?.objects.some(o=>o.text==='再読み込み後も残る教材'));
     assert.equal(await page.evaluate(() => teacherBoard.isBoardDirty), true);
     assert.deepEqual(errors, [], 'teacher page must initialize without uncaught errors');
@@ -81,6 +89,7 @@ async function main() {
     // A different authenticated teacher must never recover the previous teacher's draft.
     await page.evaluate(() => {sessionStorage.fixtureTeacherId='55555555-5555-4555-8555-555555555555';});
     await page.reload();
+    await enterClass();
     await page.waitForFunction(() => window.teacherBoard && document.getElementById('teacherStatus')?.textContent.includes('TEST'));
     await page.waitForTimeout(500);
     assert.equal(await page.evaluate(() => teacherBoard.objects.some(o=>o.text==='再読み込み後も残る教材')), false);
@@ -89,13 +98,11 @@ async function main() {
 
     await page.evaluate(() => {delete sessionStorage.fixtureTeacherId;});
     await page.reload();
+    await enterClass();
     await page.waitForFunction(() => window.teacherBoard?.objects.some(o=>o.text==='再読み込み後も残る教材'));
     await page.locator('#fileMenuBtn').click();
-    await page.locator('#teacherManageClassesBtn').click();
     async function requestNextClass() {
-      await page.locator('#classManagementClassName').fill('Next class');
-      await page.locator('#classManagementClassCode').fill('NEXT');
-      await page.locator('#classManagementCreateClassForm button[type="submit"]').click();
+      await page.getByRole('button', {name:'クラス一覧'}).click();
       await page.locator('.workflow-dialog').filter({hasText:'未保存の変更があります'}).waitFor();
     }
     await requestNextClass();
@@ -103,13 +110,16 @@ async function main() {
     await page.locator('.workflow-dialog').filter({hasText:'未保存の変更があります'}).waitFor({state:'detached'});
     assert.equal(await page.evaluate(() => sessionStorage.getItem('classWhiteboard.teacherSelectedClass.v1')), 'TEST');
     assert.equal(await page.evaluate(() => teacherBoard.objects.some(o=>o.text==='再読み込み後も残る教材')), true);
+    await page.locator('#fileMenuBtn').click();
     await requestNextClass();
     await page.locator('.workflow-dialog').filter({hasText:'未保存の変更があります'}).getByRole('button', {name:'保存せずに切り替える', exact:true}).click();
+    await enterClass(1);
     await page.waitForFunction(() => sessionStorage.getItem('classWhiteboard.teacherSelectedClass.v1')==='NEXT');
     assert.equal(await page.evaluate(() => teacherBoard.objects.some(o=>o.text==='再読み込み後も残る教材')), false);
     assert.equal(await page.evaluate(() => teacherBoard.isBoardDirty), false);
     assert.equal(await page.evaluate(() => sessionStorage.getItem('classWhiteboard.teacherDraftMarker.v1')), null);
     await page.reload();
+    await enterClass(1);
     await page.waitForFunction(() => window.teacherBoard && document.getElementById('teacherStatus')?.textContent.includes('NEXT'));
     assert.equal(await page.evaluate(() => teacherBoard.objects.some(o=>o.text==='再読み込み後も残る教材')), false);
     assert.deepEqual(errors, []);
