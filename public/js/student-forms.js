@@ -1,4 +1,4 @@
-import { formApi } from "./form-api.js?v=forms-20260830&form-history=20260831&form-images=20260901&history-delete=20260904&auth-singleton=20260904&auth-load=20260905&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
+import { formApi } from "./form-api.js?v=forms-20260830&form-history=20260831&form-images=20260901&history-delete=20260904&auth-singleton=20260904&auth-load=20260905&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&individual-boards=20261221&classroom-ui=20261221";
 
 const QUESTION_LABELS = { text: "自由記述", single_choice: "1つ選択", multiple_choice: "複数選択可" };
 
@@ -40,7 +40,7 @@ export function initStudentForms({ socket, getClassCode, onOpen } = {}) {
 
   let activeRun = null;
   let historyRuns = [];
-  let responsesByQuestion = new Map();
+  const answerFields = new Map();
   let minimized = false;
   let currentView = "active";
   let selectedHistoryRunId = "";
@@ -136,8 +136,9 @@ export function initStudentForms({ socket, getClassCode, onOpen } = {}) {
   }
 
   function clearActiveRun({ switchToHistory = false } = {}) {
+    refreshToken += 1;
     activeRun = null;
-    responsesByQuestion = new Map();
+    answerFields.clear();
     questionsEl.innerHTML = "";
     progress.textContent = "現在、回答受付中のフォームはありません。";
     setStatus("");
@@ -146,26 +147,63 @@ export function initStudentForms({ socket, getClassCode, onOpen } = {}) {
   }
 
   function updateProgress() {
-    const total = activeRun?.questions?.length || 0;
-    const answered = [...responsesByQuestion.values()].filter(Boolean).length;
-    const required = (activeRun?.questions || []).filter((question) => question.required);
-    const requiredAnswered = required.filter((question) => responsesByQuestion.has(question.id)).length;
-    progress.textContent = `${answered} / ${total}問を送信済み${required.length ? `（必須 ${requiredAnswered} / ${required.length}問）` : ""}`;
-    doneBtn.textContent = requiredAnswered === required.length ? "回答完了" : "あとで続ける";
+    const fields = [...answerFields.values()];
+    const answered = fields.filter((field) => field.saved && !field.dirty);
+    const required = fields.filter((field) => field.question.required);
+    const requiredAnswered = answered.filter((field) => field.question.required).length;
+    progress.textContent = `${answered.length} / ${fields.length}問を送信済み${required.length ? `（必須 ${requiredAnswered} / ${required.length}問）` : ""}`;
+    doneBtn.textContent = requiredAnswered === required.length && !fields.some((field) => field.dirty)
+      ? "回答完了" : "あとで続ける";
+  }
+
+  function readAnswer({ textarea, choices }) {
+    return {
+      answerText: textarea ? textarea.value.trim() : null,
+      selectedOptionIds: choices.filter((input) => input.checked).map((input) => input.value),
+    };
+  }
+
+  function hasChanges(field) {
+    const { answerText, selectedOptionIds } = readAnswer(field);
+    if (field.textarea) return answerText !== (field.saved?.answer_text || "");
+    const selected = field.saved?.selected_option_ids || [];
+    return selected.length !== selectedOptionIds.length || selectedOptionIds.some((id) => !selected.includes(id));
+  }
+
+  function updateAnswerState(field) {
+    field.dirty = hasChanges(field);
+    field.card.classList.toggle("is-answered", !!field.saved && !field.dirty);
+    field.savedLabel.textContent = field.submit.disabled ? "送信中…"
+      : field.dirty ? (field.saved ? "変更は未送信" : "未送信")
+      : field.saved ? "送信済み" : "";
+    field.submit.textContent = field.saved ? "回答を更新" : "回答を送信";
+  }
+
+  // Run questions are immutable. Keep their controls (and cursor positions)
+  // when reconnecting, and only replace answers that have no local edits.
+  function syncResponses(responses, previous) {
+    const fetched = new Map(responses.map((response) => [response.run_question_id, response]));
+    for (const [id, field] of answerFields) {
+      if (field.submit.disabled || field.saved !== previous.get(id)) continue;
+      const preserveInput = hasChanges(field);
+      field.saved = fetched.get(id);
+      if (!preserveInput && hasChanges(field)) {
+        if (field.textarea) field.textarea.value = field.saved?.answer_text || "";
+        const selected = field.saved?.selected_option_ids || [];
+        field.choices.forEach((input) => { input.checked = selected.includes(input.value); });
+      }
+      updateAnswerState(field);
+    }
+    updateProgress();
   }
 
   function renderQuestions() {
-    if (!activeRun) {
-      clearActiveRun();
-      return;
-    }
+    answerFields.clear();
     questionsEl.innerHTML = "";
     activeRun.questions.forEach((question, index) => {
-      const saved = responsesByQuestion.get(question.id);
       const card = document.createElement("article");
       card.className = "student-form-question";
       card.dataset.runQuestionId = question.id;
-      card.classList.toggle("is-answered", !!saved);
       const heading = document.createElement("h3");
       heading.textContent = `${index + 1}. ${question.prompt}`;
       const meta = document.createElement("p");
@@ -174,17 +212,17 @@ export function initStudentForms({ socket, getClassCode, onOpen } = {}) {
       card.append(heading, meta);
       appendQuestionImage(card, question);
 
+      let textarea = null;
+      const choices = [];
       if (question.question_type === "text") {
-        const textarea = document.createElement("textarea");
+        textarea = document.createElement("textarea");
         textarea.maxLength = 5000;
         textarea.placeholder = "回答を入力してください";
-        textarea.value = saved?.answer_text || "";
         textarea.dataset.formAnswer = "text";
         card.appendChild(textarea);
       } else {
         const options = document.createElement("div");
         options.className = "student-form-options";
-        const selected = new Set(saved?.selected_option_ids || []);
         question.options.forEach((option) => {
           const label = document.createElement("label");
           label.className = "student-form-option";
@@ -192,7 +230,7 @@ export function initStudentForms({ socket, getClassCode, onOpen } = {}) {
           input.type = question.question_type === "single_choice" ? "radio" : "checkbox";
           input.name = `form-question-${question.id}`;
           input.value = option.id;
-          input.checked = selected.has(option.id);
+          choices.push(input);
           input.dataset.formAnswer = "choice";
           const text = document.createElement("span");
           text.textContent = option.label;
@@ -206,49 +244,50 @@ export function initStudentForms({ socket, getClassCode, onOpen } = {}) {
       actions.className = "student-form-question-actions";
       const savedLabel = document.createElement("span");
       savedLabel.className = "student-form-saved-label";
-      savedLabel.textContent = saved ? "送信済み" : "";
       const submit = document.createElement("button");
       submit.type = "button";
       submit.className = "form-primary-btn";
-      submit.textContent = saved ? "回答を更新" : "回答を送信";
-      submit.addEventListener("click", () => void submitQuestion(question, card, submit, savedLabel));
+      const field = { question, card, textarea, choices, submit, savedLabel };
+      answerFields.set(question.id, field);
+      card.addEventListener("input", () => {
+        updateAnswerState(field);
+        updateProgress();
+      });
+      submit.addEventListener("click", () => void submitQuestion(field));
       actions.append(savedLabel, submit);
       card.appendChild(actions);
       questionsEl.appendChild(card);
     });
-    updateProgress();
   }
 
-  async function submitQuestion(question, card, button, savedLabel) {
-    let answerText = null;
-    let selectedOptionIds = [];
+  async function submitQuestion(field) {
+    const { question, submit, savedLabel } = field;
+    const { answerText, selectedOptionIds } = readAnswer(field);
     if (question.question_type === "text") {
-      answerText = card.querySelector("[data-form-answer='text']")?.value?.trim() || "";
       if (!answerText) return setStatus("回答を入力してから送信してください。", true);
     } else {
-      selectedOptionIds = Array.from(card.querySelectorAll("[data-form-answer='choice']:checked")).map((input) => input.value);
       if (!selectedOptionIds.length) return setStatus("選択肢を選んでから送信してください。", true);
     }
     try {
-      button.disabled = true;
+      submit.disabled = true;
       savedLabel.textContent = "送信中…";
       setStatus("");
       const response = await formApi.submitResponse({ runId: activeRun.id, questionId: question.id, answerText, selectedOptionIds });
-      responsesByQuestion.set(question.id, response);
-      card.classList.add("is-answered");
-      savedLabel.textContent = "送信済み";
-      button.textContent = "回答を更新";
-      updateProgress();
+      field.saved = response;
     } catch (error) {
+      if (answerFields.get(question.id) !== field) return;
       console.error("Failed to submit form response", error);
-      savedLabel.textContent = responsesByQuestion.has(question.id) ? "送信済み" : "";
       const message = /row-level security|closed|0 rows/i.test(String(error?.message || ""))
         ? "回答受付が終了した可能性があります。先生に確認してください。"
         : error?.message || "回答を送信できませんでした。";
       setStatus(message, true);
       void refreshActiveRun({ openIfNew: false });
     } finally {
-      button.disabled = false;
+      submit.disabled = false;
+      if (answerFields.get(question.id) === field) {
+        updateAnswerState(field);
+        updateProgress();
+      }
     }
   }
 
@@ -377,11 +416,16 @@ export function initStudentForms({ socket, getClassCode, onOpen } = {}) {
         return run;
       }
       const isNew = run.id !== activeRun?.id;
-      activeRun = run;
+      const previous = new Map([...answerFields].map(([id, field]) => [id, field.saved]));
       const responses = await formApi.getMyResponses(run.id);
       if (token !== refreshToken) return null;
-      responsesByQuestion = new Map(responses.map((response) => [response.run_question_id, response]));
-      renderQuestions();
+      activeRun = run;
+      if (isNew) {
+        setStatus("");
+        renderQuestions();
+        previous.clear();
+      }
+      syncResponses(responses, previous);
       updateChip();
       void refreshHistory();
       if (isNew && openIfNew) {
@@ -393,6 +437,7 @@ export function initStudentForms({ socket, getClassCode, onOpen } = {}) {
       }
       return run;
     } catch (error) {
+      if (token !== refreshToken) return null;
       console.error("Failed to load active form", error);
       setStatus(error?.message || "フォームを読み込めませんでした。", true);
       await refreshHistory();

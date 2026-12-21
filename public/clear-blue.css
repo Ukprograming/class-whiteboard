@@ -169,9 +169,6 @@ button:disabled { cursor: not-allowed; }
 .app-root .floating-bottom-right .zoom-controls { display: flex; flex: 0 0 auto; gap: 2px; }
 .app-root .zoom-controls .icon-btn { border: 1px solid var(--cw-line); border-radius: 50%; width: 40px; height: 40px; flex-basis: 40px; }
 .app-root #zoomLevel { min-width: 52px; font-size: 13px; font-weight: 700; }
-.app-root .background-style-control { flex: 0 0 auto; padding: 3px; border-radius: 10px; background: var(--cw-bg-soft); }
-.app-root .background-style-control button { min-height: 42px; padding: 0 9px; font-size: 12px; border-radius: 8px; }
-.app-root .background-style-control button[aria-pressed="true"] { background: var(--cw-accent-soft); color: var(--cw-accent-strong); box-shadow: none; }
 .app-root .divider-vertical { flex: 0 0 1px; height: 30px; background: var(--cw-line); }
 .app-root :is(.icon-btn, .icon-btn-text, .mode-btn, .tool-btn, .page-tool-btn, .icon-btn-sm, .wb-btn):hover:not(:disabled) { background: #edf4ff; color: var(--cw-accent-strong); transform: none; }
 .app-root .tool-btn.active:hover { background: var(--cw-accent-strong); color: white; }
@@ -339,14 +336,7 @@ body.notebook-panel-expanded .student-notebook-layout { padding: 0; }
   .app-root .student-notebook-toolbar { padding: 12px; }
   .app-root :is(.login-box, .teacher-login-card) { padding: 26px; }
 }
-/* A phone cannot fit all controls in one row at usable sizes. The page group
-   wraps INSIDE the same header, with horizontally scrollable tabs; no removal. */
 @media (max-width: 720px) {
-  :root { --ui-header-bottom: 124px; }
-  .app-root .floating-topbar { flex-wrap: wrap; height: auto; row-gap: 6px; }
-  .app-root .page-toolbar { order: 4; flex: 1 1 100%; max-width: 100%; }
-  .app-root .page-toolbar.hidden { display: none !important; }
-  body:has(.page-toolbar.hidden) { --ui-header-bottom: 70px; }
   .app-root .topbar-center { flex: 1 1 auto; justify-content: center; }
   .app-root .topbar-right { margin-left: 0; }
   .app-root .topbar-left { gap: 2px; }
@@ -413,63 +403,80 @@ body.notebook-panel-expanded .student-notebook-layout { padding: 0; }
 @media (max-width: 720px) {
   .app-root .class-status-pill,
   .app-root .class-status-pill:is(:hover, :focus, :focus-within) { width: 28px; min-width: 28px; max-width: 28px; }
-  .app-root .floating-topbar { padding-right: 48px; }
-  .app-root .floating-topbar:has(.page-toolbar:not(.hidden)) { padding-right: 0; }
-  .app-root .page-toolbar { padding-right: 48px; }
-  .app-root .chrome-toggle { position: absolute; right: 0; top: 0; height: 52px; }
-  .app-root .floating-topbar:has(.page-toolbar:not(.hidden)) .chrome-toggle { top: 58px; }
-  .app-root.chrome-hidden .floating-topbar > #chromeToggle { position: static; }
-  .app-root.chrome-hidden .floating-topbar,
-  .app-root.chrome-hidden .floating-topbar:has(.page-toolbar:not(.hidden)) { padding-right: 0; flex-wrap: nowrap; }
+  .app-root .chrome-toggle { height: 52px; }
 }
 
-/* On narrow phones, keep all three student mode names and optional actions
-   readable by giving the mode group its own row. */
-@media (max-width: 480px) {
-  :root { --ui-header-bottom: 182px; }
-  .app-root:not(.chrome-hidden) .floating-topbar {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto; padding-right: 0;
-  }
-  .app-root .topbar-left { grid-row: 1; grid-column: 1; }
-  .app-root .topbar-right { grid-row: 1; grid-column: 2; margin-right: 48px; }
-  .app-root .topbar-center { grid-row: 2; grid-column: 1 / -1; }
-  .app-root .page-toolbar { grid-row: 3; grid-column: 1 / -1; padding-right: 3px; }
-  .app-root .floating-topbar:has(.page-toolbar:not(.hidden)) .chrome-toggle { top: 0; }
-  body:has(.page-toolbar.hidden) { --ui-header-bottom: 124px; }
-  .app-root.chrome-hidden .topbar-right { margin-right: 0; }
+/* Page management stays on the same floating row. Narrow screens can open
+   the same tab list without dedicating another row to it. */
+#pageMenuBtn { display: none; }
+.app-root .floating-topbar { flex-wrap: nowrap; }
+.app-root .topbar-right { margin-left: auto; }
+.app-root .mode-btn.active { background: #2165e4; color: #fff; }
+.app-root .mode-btn.active:hover { background: #1557c9; color: #fff; }
+.app-root .mode-btn .app-icon { flex-shrink: 0; }
+.app-root #backgroundStyleControl {
+  flex: 0 0 auto; min-height: 42px; border: 1px solid var(--cw-line);
+  border-radius: 10px; padding: 0 6px; font-size: 14px; font-weight: 650;
+  color: var(--cw-text); background: var(--cw-bg-soft); cursor: pointer;
 }
-
-/* Student modes and chat share a right-anchored group. Page visibility cannot
-   move it; narrow screens give it a row below the file/notification controls. */
-@media (max-width: 1000px) {
-  .app-root.student-app { --ui-header-bottom: 194px; }
-  .app-root.student-app:not(.chrome-hidden) .floating-topbar {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto;
-    height: auto; row-gap: 6px; padding-right: 0;
-  }
-  .app-root.student-app .topbar-left { grid-row: 1; grid-column: 1; justify-self: start; }
-  .app-root.student-app .student-header-actions { grid-row: 1; grid-column: 2; margin-right: 52px; }
-  .app-root.student-app .topbar-right {
-    grid-row: 2; grid-column: 1 / -1; justify-content: flex-end; margin: 0;
-  }
-  .app-root.student-app .page-toolbar {
-    grid-row: 3; grid-column: 1 / -1; max-width: none; padding-right: 3px;
-  }
-  .app-root.student-app:not(.chrome-hidden) .floating-topbar .chrome-toggle {
-    position: absolute; top: 0; right: 0;
-  }
-  .app-root.student-app:has(.page-toolbar.hidden) { --ui-header-bottom: 136px; }
-  .app-root.student-app.chrome-hidden .topbar-right { margin-left: auto; }
+.app-root #zoomLevel { padding: 0 4px; border: 0; background: none; min-height: 40px; color: var(--cw-text); border-radius: 8px; }
+.app-root #zoomLevel:hover { background: var(--cw-accent-soft); }
+.app-root .floating-bottom-right .icon-btn { height: 44px; flex-basis: 44px; width: 44px; }
+.selection-actions {
+  position: absolute; left: 0; top: 0; z-index: 24; display: flex; gap: 3px; padding: 3px;
+  border: 1px solid var(--cw-line-strong); border-radius: 12px; background: white;
+  box-shadow: var(--cw-shadow-soft); touch-action: manipulation;
 }
-@media (max-width: 760px) {
-  .app-root.student-app { --ui-header-bottom: 182px; }
-  .app-root.student-app:has(.page-toolbar.hidden) { --ui-header-bottom: 124px; }
-  .app-root.student-app .student-header-actions { margin-right: 48px; }
+.selection-actions .icon-btn { height: 42px; width: 42px; color: var(--cw-text); }
+.selection-actions .icon-btn.alternate { background: var(--cw-accent-soft); color: var(--cw-accent-strong); }
+.selection-actions [hidden], .selection-actions[hidden],
+.selection-actions .icon-btn:not(.alternate) > :last-child:not(:only-child),
+.selection-actions .icon-btn.alternate > :first-child { display: none !important; }
+@media (max-width: 1199px) {
+  .app-root .mode-btn { padding: 0 7px; gap: 5px; }
+  .app-root .topbar-right > #chatToggleBtn .control-label { display: none; }
+  .app-root .topbar-right > #chatToggleBtn { padding: 0; min-width: 44px; }
 }
-@media (max-width: 480px) {
-  .app-root.student-app .mode-btn { padding: 0 4px; }
+@media (max-width: 960px) {
+  .app-root .floating-topbar { gap: 4px; }
+  .app-root .mode-btn { flex-direction: column; gap: 1px; padding: 0 6px; }
+  .app-root .page-toolbar { min-width: 160px; }
+  .app-root .mode-btn .control-label { font-size: 12px; }
 }
-
+@media (max-width: 770px) {
+  .floating-topbar:has(.page-toolbar:not(.hidden,.teacher-page-placeholder)) #pageMenuBtn {
+    display: inline-flex; flex: 0 0 42px; width: 42px; height: 50px; color: var(--cw-text);
+    background: white; border: 1px solid var(--cw-line); box-shadow: var(--cw-shadow-soft);
+  }
+  .app-root .floating-topbar #pageToolbar {
+    display: none; position: absolute; inset: calc(100% + 6px) 0 auto 0;
+    width: 100%; max-width: none; background: white; padding: 4px; z-index: 4;
+  }
+  .app-root #pageMenuBtn[aria-expanded="true"] + #pageToolbar:not(.hidden,.teacher-page-placeholder) { display: flex; }
+  .app-root .floating-bottom-right { left: auto; max-width: calc(100vw - 16px); }
+  .app-root .floating-bottom-right .edit-tools { flex: 0 1 auto; }
+  .app-root .floating-bottom-right .zoom-controls .icon-btn { flex-basis: 36px; width: 36px; }
+}
+@media (max-width: 600px) {
+  .app-root .mode-btn .control-label { display: none; }
+  .app-root .mode-btn { padding: 0; min-width: 38px; }
+  .app-root .chrome-toggle, .app-root .icon-btn-text, .app-root .topbar-right > #chatToggleBtn { min-width: 38px; width: 38px; flex-shrink: 0; }
+  .app-root .floating-topbar .app-icon { width: 21px; height: 21px; }
+  .app-root .floating-topbar { gap: 3px; }
+  .app-root .floating-topbar:has(.student-header-actions .icon-btn:not(.hidden)) .class-status-pill { display: none; }
+}
+@media (max-width: 445px) {
+  .app-root .floating-topbar { left: 4px; right: 4px; gap: 2px; }
+  .app-root .floating-topbar :is(.mode-btn,.icon-btn,.icon-btn-text,#chatToggleBtn,#pageMenuBtn) { min-width: 33px; width: 33px; flex-basis: 33px; }
+  .app-root .mode-switcher { gap: 1px; padding: 2px; }
+  .app-root .student-header-actions { gap: 1px; }
+  .app-root .floating-bottom-right { overflow-x: auto; }
+  .app-root .floating-bottom-right .edit-tools { overflow: visible; flex: 0 0 auto; }
+}
+@media (max-width: 360px) {
+  .app-root .floating-topbar .class-status-pill { display: none; }
+  .app-root .floating-topbar :is(.mode-btn,.icon-btn,.icon-btn-text,#chatToggleBtn,#pageMenuBtn) { min-width: 30px; width: 30px; flex-basis: 30px; }
+}
 /* Keep student login compact; short viewports put labels beside controls. */
 #studentLoginOverlay {
   padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
@@ -519,4 +526,258 @@ body.notebook-panel-expanded .student-notebook-layout { padding: 0; }
   }
   #studentLoginOverlay .login-box { padding: 8px 12px; }
   #studentLoginForm { gap: 6px; }
+}
+
+/* Student entry and the three notebook stages. The same camera and paper
+   controls are reused for setup and capture. */
+#studentLoginOverlay:focus { outline: none; }
+#studentLoginForm :is(input,select):focus-visible { border-color: var(--cw-accent); outline: 3px solid #246bf233; outline-offset: 1px; }
+@media (min-height: 660px) and (min-width: 450px) {
+  #studentLoginOverlay .login-box { width: 454px; padding: 30px; }
+  #studentLoginForm { gap: 16px; margin-top: 24px; }
+  #studentLoginForm .student-login-field-label { font-size: 15px; }
+  #studentLoginForm :is(input,select,button[type=submit]) { min-height: 48px; }
+}
+#notebookLayout { overflow: auto; padding-bottom: 14px; }
+#notebookLayout .student-notebook-inner { width: min(100%, 1440px); margin: auto; min-height: 0; height: 100%; display: flex; flex-direction: column; gap: 0; }
+.notebook-heading, .notebook-sharing, .notebook-steps, .notebook-steps li {
+  display: flex; align-items: center; gap: 12px;
+}
+.notebook-heading { margin: 0 4px 12px; }
+.notebook-heading h1 { margin: 0; font-size: 22px; }
+#notebookBackBtn { margin-left: auto; }
+#notebookStatus { font-size: 14px; font-weight: 700; color: #445671; padding: 5px 10px; background: #e4ecf7; border-radius: 8px; }
+.sharing #notebookStatus { color: #076747; background: #dcf6ea; }
+.notebook-steps { list-style: none; margin: 0; justify-content: center; padding: 20px 10px; background: #fff; border-radius: 16px 16px 0 0; border: 1px solid var(--cw-line); }
+.notebook-steps li { font-size: 16px; font-weight: 700; color: #576d88; gap: 10px; }
+.notebook-steps li + li { margin-left: clamp(10px,4vw,66px); }
+.notebook-steps b { display: grid; place-items: center; color: #526781; background: #edf2f8; border-radius: 50%; width: 30px; height: 30px; }
+.notebook-steps [aria-current] { color: var(--cw-accent-strong); }
+.notebook-steps [aria-current] b { color: white; background: var(--cw-accent); }
+.notebook-setup { flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; background: #fff; border: 1px solid var(--cw-line); border-top: none; border-radius: 0 0 16px 16px; }
+.notebook-intro { text-align: center; }
+.notebook-intro > span { display: inline-grid; place-items: center; width: 68px; height: 68px; background: var(--cw-accent-soft); color: var(--cw-accent-strong); border-radius: 20px; }
+.notebook-intro .app-icon { width: 34px; height: 34px; }
+.notebook-intro h2 { font-size: 23px; margin: 16px 0 8px; }
+.notebook-intro p { margin: 0 0 24px; line-height: 1.8; font-size: 16px; color: #435a79; }
+.notebook-options { display: grid; grid-template-columns: repeat(2,minmax(0, 1fr)); width: min(100%,410px); gap: 16px; }
+.notebook-options .notebook-toolbar-field { flex-direction: column; align-items: stretch; background: transparent; border: 0; height: auto; min-width: 0; padding: 0; }
+.notebook-options .notebook-toolbar-field > svg { display: none; }
+.notebook-options .notebook-toolbar-field > span { display: block; font-size: 14px; font-weight: bold; }
+.notebook-options :is(#cameraSelect,#paperSizeSelect).notebook-select { width: 100%; min-width: 0; max-width: none; border: 1px solid var(--cw-line-strong); padding: 0 12px; min-height: 44px; background-color: white; }
+#startCameraBtn { grid-column: 1/-1; justify-content: center; min-height: 50px; font-size: 16px; }
+#notebookLayout:not(.camera-active) .student-notebook-content,
+#notebookLayout.camera-active .notebook-intro,
+#notebookLayout.perspective-ready .notebook-setup { display: none; }
+#notebookLayout.camera-active .notebook-steps { padding: 9px; }
+#notebookLayout.camera-active .notebook-setup { flex: none; padding: 8px; }
+.camera-active .notebook-options { display: flex; flex-wrap: wrap; width: 100%; justify-content: center; gap: 6px; }
+.camera-active .notebook-options .notebook-toolbar-field { width: min(165px, 38%); }
+.camera-active .notebook-options .notebook-toolbar-field > span { display: none; }
+.camera-active #startCameraBtn { min-height: 44px; font-size: 14px; }
+#notebookLayout .student-notebook-content {
+  flex: 1 0 260px; min-height: 0; padding: 10px 0 0; grid-template: minmax(0,1fr) / minmax(0,1fr);
+}
+#notebookLayout .preview-section { grid-row: 1; overflow: hidden; }
+#previewCanvas { display: block; object-fit: contain; min-height: 0; min-width: 0; height: 0; flex: 1 1 0; width: 100%; }
+.notebook-sharing { justify-content: center; margin-top: 10px; flex-wrap: wrap; }
+#shareNotebookBtn { min-width: 148px; justify-content: center; min-height: 44px; font-size: 16px; }
+.sharing #shareNotebookBtn { background: #b82d40; border-color: #b82d40; color: white; }
+#notebookLayout.perspective-ready .notebook-steps { border-radius: 12px; }
+.chat-correction { border: none; background: transparent; display: grid; gap: 6px; padding: 0; color: inherit; font-weight: bold; text-align: left; }
+.chat-correction img { display: block; width: min(240px,100%); max-height: 190px; object-fit: contain; border-radius: 7px; background: #fff; }
+#feedbackDialog { inset: 0; padding: 0; margin: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; border: 0; color: var(--cw-text); }
+#feedbackDialog .feedback-section { display: flex; flex-direction: column; height: 100dvh; min-height: 0; width: 100%; max-width: none; }
+#feedbackDialog .notebook-section-title { display: flex; justify-content: space-between; flex-wrap: wrap; height: auto; }
+#feedbackDialog .notebook-view-controls { display: flex; flex-wrap: wrap; }
+#feedbackDialog .feedback-viewport { height: 100%; }
+@media (max-width: 620px) {
+  .notebook-steps { padding: 16px 6px; gap: 0; justify-content: space-evenly; }
+  .notebook-steps li { flex-direction: column; font-size: 13px; gap: 5px; }
+  .notebook-steps li + li { margin: 0; }
+  .notebook-options { grid-template-columns: minmax(0,1fr); }
+  .notebook-setup { padding: 23px 16px; }
+  .notebook-intro p { font-size: 14px; }
+  .notebook-intro h2,.notebook-heading h1 { font-size: 19px; }
+  #notebookLayout .notebook-options .notebook-toolbar-field { grid-column: auto; }
+  .camera-active .notebook-options .notebook-toolbar-field { flex: 1; }
+  .camera-active #startCameraBtn .app-icon { display: none; }
+  .camera-active #startCameraBtn { font-size: 12px; padding: 0 6px; }
+  #feedbackDialog .feedback-section { padding: 8px; }
+  #feedbackDialog .notebook-view-controls { gap: 3px; }
+  .notebook-sharing { gap: 6px; font-size: 13px; }
+}
+@media (max-height: 540px) {
+  .notebook-intro > span { display: none; }
+  .notebook-intro h2 { margin-top: 0; }
+  #notebookLayout.camera-active .notebook-steps { display: none; }
+  #notebookLayout.camera-active .notebook-heading { margin-bottom: 4px; }
+  #notebookLayout.camera-active .student-notebook-content { flex-basis: 220px; }
+}
+
+
+/* 生徒の一覧。プレビューを待つ間も各生徒の枠を保つ。 */
+#studentCount { border-radius: 5px; padding: 1px 6px; color: #1647a3; background: white; font-size: 13px; }
+#studentViewContainer { padding: calc(var(--ui-header-bottom) + 8px) 24px 20px; }
+#studentViewContainer .view-header { width: 100%; margin-bottom: 14px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+#studentViewContainer h2 { margin: 0; font-size: 23px; }
+#studentViewContainer .students-info { margin: 0; font-size: 14px; }
+#studentFilters { display: flex; gap: 8px; margin-left: auto; }
+#studentFilters button, #modalBackToList, #modalToggleChat, .modal-view-tools button,
+#studentModalBackdrop .student-modal-navigation-btn {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 8px;
+  width: auto; min-width: 40px; height: 40px; padding: 0 12px; border-radius: 9px;
+  border: 1px solid var(--cw-line); background: white; color: var(--cw-text); font-weight: 600;
+}
+#studentFilters button[aria-pressed="true"], #studentFilters button:hover, #modalBackToList:hover,
+.modal-view-tools button:hover, #studentModalBackdrop .student-modal-navigation-btn:hover:enabled {
+  background: #e8f1ff; color: #144fb6; border-color: #93b3f4;
+}
+#studentFilters b { font-variant-numeric: tabular-nums; font-size: 13px; }
+#tileGrid { gap: 16px; padding: 3px; scrollbar-gutter: auto; grid-auto-rows: minmax(185px, 30%); }
+#tileGrid[data-density="few"] { grid-template-columns: repeat(3, minmax(0,1fr)); grid-auto-rows: minmax(186px, calc(50% - 8px)); }
+#tileGrid:empty { display: grid; grid-template-columns: 1fr; }
+#tileGrid:empty::before { content: attr(data-empty); margin: auto; color: #526580; }
+#tileGrid .tile { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0,1fr) 48px; padding: 0; overflow: hidden; }
+#tileGrid .tile:focus-within { outline: 3px solid #588ce7; }
+#tileGrid .tile .tile-open { position: absolute; inset: 0; width: 100%; height: 100%; background: transparent; border: 0; z-index: 1; }
+#tileGrid .tile .student-tile-chat-alert { z-index: 2; }
+#tileGrid img { width: 100%; height: 100%; object-fit: contain; }
+#tileGrid .tile-waiting { margin: auto; color: #566682; }
+#tileGrid [hidden], #studentModalBackdrop [hidden] { display: none !important; }
+#tileGrid .meta { display: flex; align-items: center; padding: 8px 14px; gap: 12px; border-top: 1px solid var(--cw-line); background: white; }
+#tileGrid .meta strong, #modalStudentName, .nav-name { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+#tileGrid .meta::after { content: ""; width: 6px; height: 6px; border: solid #677b93; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
+.student-mode-badge { font-weight: 600; font-size: 13px; border-radius: 7px; padding: 5px 10px; background: #e8f0ff; color: #184fa5; flex: none; }
+.meta .student-mode-badge { margin-left: auto; }
+.student-mode-badge[data-mode="notebook"] { color: #07635b; background: #def5ee; }
+.student-mode-badge[data-mode="screen"] { color: #633995; background: #f1eaff; }
+
+/* 個別添削は共通ヘッダーの下で開く。操作部を画像合成の範囲から外す。 */
+#studentModalBackdrop {
+  --nav-height: 60px; --side-width: 300px; --view-height: 54px;
+  inset: var(--ui-header-bottom) 0 0; padding: 0 12px 12px; background: var(--cw-bg);
+  backdrop-filter: none; z-index: 95;
+}
+#studentModalBackdrop .student-modal-frame { width: 100%; height: 100%; box-shadow: var(--cw-shadow-soft); }
+#studentModalBackdrop .modal-header-overlay { height: var(--nav-height); justify-content: start; gap: 12px; padding: 0 14px; }
+#studentModalTitle { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+#modalStudentName { font-size: 20px; }
+#studentModalBackdrop .student-modal-navigation { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+#studentModalBackdrop .nav-name { max-width: 120px; }
+#modalPosition { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#studentModalSidebar { top: var(--nav-height); width: var(--side-width); background: white; }
+#studentModalSidebar .sidebar-content { flex: 1; padding: 14px; gap: 10px; overflow: visible; align-items: stretch; }
+#studentModalSidebar .modal-tool-strip { grid-template-columns: repeat(5, minmax(0,1fr)); gap: 6px; }
+#studentModalSidebar .modal-tool-strip button { height: 44px; border-radius: 10px; }
+.correction-title { font-size: 17px; }
+#modalEditHint { color: #116652; font-size: 13px; font-weight: 600; }
+.correction-actions { display: grid; gap: 6px; }
+#modalShareToStudentBtn, #modalRestoreFeedbackBtn { display: block; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 42px; border-radius: 9px; }
+#modalShareToStudentBtn { color: white; background: #2164e8; }
+#modalShareToStudentBtn:disabled { opacity: .5; }
+#modalRestoreFeedbackBtn { color: #264e88; background: #edf4ff; height: 36px; }
+#modalToggleChat { display: none; }
+#modalChatPanel { border: 1px solid var(--cw-line); }
+#modalChatPanel .student-modal-chat-header { padding: 8px 12px; background: white; }
+#modalChatPanel .student-modal-chat-header > div { display: flex; gap: 4px; align-items: center; }
+#modalChatPanel .student-modal-chat-target { order: -1; margin: 0; font-weight: 700; color: var(--cw-text); }
+#modalChatPanel .student-modal-chat-target::after { content: "との"; }
+.chat-message-bubble img { display: block; width: 100%; max-height: 160px; object-fit: contain; margin-top: 4px; }
+#studentModalBoardContainer { width: auto; height: auto; min-width: 0; min-height: 0; inset: var(--nav-height) var(--side-width) var(--view-height) 0; background: white; }
+#studentModalBoardLoading[data-state="waiting"] .student-modal-board-loading-spinner { display: none; }
+.modal-view-tools { z-index: 2; position: absolute; display: flex; align-items: center; justify-content: center; gap: 4px; bottom: 0; left: 0; right: var(--side-width); height: var(--view-height); border-top: 1px solid var(--cw-line); }
+.modal-view-tools button { border: none; }
+#modalZoomLevel { min-width: 46px; text-align: center; }
+#modalFit { color: #144fb6; background: #e8f1ff; }
+@media (max-width: 1150px) {
+  #studentCount { display: none; }
+}
+@media (max-width: 960px) {
+  #studentViewContainer { padding-inline: 12px; }
+  #tileGrid[data-density="few"] { grid-template-columns: repeat(2,minmax(0,1fr)); grid-auto-rows: minmax(170px, calc((100% - 32px) / 3)); }
+  #studentModalBackdrop { --side-width: 268px; padding: 0 4px 4px; }
+  #studentModalSidebar .sidebar-content { padding: 10px; }
+  #studentModalBackdrop .nav-name { display: none; }
+}
+@media (max-width: 740px), (max-height: 580px) {
+  #studentModalBackdrop { --side-width: 0px; --nav-height: 48px; --view-height: 42px; --shelf: 104px; }
+  #studentModalSidebar { inset: auto 0 0; width: 100%; height: var(--shelf); border-top: 1px solid var(--cw-line); }
+  #studentModalSidebar .sidebar-content { padding: 5px; gap: 5px; }
+  .correction-title, #modalEditHint { display: none; }
+  #studentModalSidebar .modal-tool-strip { width: min(100%, 325px); align-self: center; }
+  .correction-actions { display: flex; align-items: center; justify-content: center; }
+  #modalShareToStudentBtn, #modalRestoreFeedbackBtn { max-width: 245px; min-width: 0; padding: 0 6px; font-size: 12px; }
+  #modalToggleChat { display: inline-flex; padding: 0 8px; font-size: 12px; }
+  #studentModalSidebar:not(.chat-open) #modalChatPanel { display: none; }
+  #studentModalSidebar #modalChatPanel { position: absolute; inset: auto 0 100% auto; width: min(100%,360px); height: calc(100dvh - var(--ui-header-bottom) - var(--shelf) - 10px); background: white; box-shadow: var(--cw-shadow); }
+  #studentModalBoardContainer { bottom: calc(var(--shelf) + var(--view-height)); }
+  .modal-view-tools { bottom: var(--shelf); gap: 0; }
+  .modal-view-tools button { padding: 0 6px; font-size: 12px; min-width: 32px; height: 36px; }
+  #studentModalSidebar #modalToolMenu { top: auto !important; bottom: calc(100% + 4px); right: 6px; max-height: calc(100dvh - var(--ui-header-bottom) - 115px); width: min(320px, 96%); }
+  #modalToolMenu::before { display: none; }
+  #studentModalBackdrop .modal-header-overlay, #studentModalBackdrop .student-modal-navigation { gap: 5px; padding: 0 3px; }
+  #studentModalBackdrop .student-modal-navigation-btn { min-width: 34px; height: 36px; padding: 0; }
+  #studentModalBackdrop #modalBackToList { display: none; }
+  #modalStudentName { font-size: 16px; }
+}
+@media (max-width: 675px) {
+  #studentViewContainer .view-header { gap: 6px; }
+  #studentViewContainer h2 { font-size: 18px; }
+  #studentFilters { width: 100%; gap: 4px; }
+  #studentFilters button { padding: 0 4px; gap: 3px; font-size: 12px; flex: 1 1 auto; }
+  #tileGrid, #tileGrid[data-density="few"] { grid-template-columns: repeat(auto-fill,minmax(min(222px,100%),1fr)); grid-auto-rows: 200px; gap: 10px; }
+}
+@media (max-height: 460px) and (min-width: 600px) {
+  #studentModalBackdrop { --shelf: 56px; }
+  #studentModalSidebar .sidebar-content { flex-direction: row; justify-content: center; }
+  #studentModalSidebar .modal-tool-strip { max-width: 43%; }
+  .correction-actions { min-width: 0; }
+}
+@media (max-width: 380px) {
+  #studentFilters button { font-size: 11px; padding: 0 2px; }
+  #modalModeBadge { padding: 4px; font-size: 11px; }
+}
+
+@media (max-width: 480px) {
+  .app-root .floating-bottom-right { padding: 3px; gap: 0; width: max-content; justify-content: flex-start; }
+  .app-root .floating-bottom-right :is(.edit-tools,.zoom-controls) { gap: 0; padding: 0; margin: 0; }
+  .floating-bottom-right .divider-vertical { display: none; }
+  .app-root .floating-bottom-right :is(.edit-tools,.zoom-controls) .icon-btn {
+    min-width: 0; flex: 0 0 clamp(30px, 9.45vw, 43px); width: clamp(30px, 9.45vw, 43px);
+  }
+  .app-root #backgroundStyleControl { width: clamp(72px, 21vw, 88px); padding: 0 2px; font-size: 12px; }
+  .app-root #zoomLevel { min-width: 0; width: 42px; padding: 0; font-size: 11px; }
+  .floating-bottom-right .app-icon { width: 20px; height: 20px; }
+}
+@media (max-height: 675px) and (max-width: 560px) {
+  .notebook-intro > span { display: none; }
+  .notebook-intro h2 { margin: 0 0 6px; }
+  .notebook-intro p { margin: 0 0 8px; font-size: 13px; line-height: 1.55; }
+  .notebook-setup { padding: 10px; }
+  .notebook-steps { padding: 7px; }
+  .notebook-options { gap: 6px; }
+  #startCameraBtn { min-height: 44px; }
+}
+
+@media (min-width: 1200px) {
+  .app-root .class-status-pill[data-identity],
+  .app-root .class-status-pill[data-identity]:is(:hover,:focus,:focus-within) {
+    width: auto; max-width: 148px; gap: 8px; padding: 0 12px;
+  }
+  .class-status-pill[data-identity]::after {
+    content: attr(data-identity); font-weight: 700; font-size: 14px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+}
+#selectionActions #deleteBtn { color: #b12236; }
+#modalShareToStudentBtn { min-width: 0; }
+#studentModalSidebar .modal-tool-strip .wb-btn.active { background: #e4eeff; color: #154eb1; border-color: #88acf1; }
+#studentModalSidebar .modal-tool-strip .wb-btn .app-icon { width: 24px; height: 24px; }
+
+.student-mode-badge { display: inline-flex; gap: 6px; align-items: center; }
+.student-mode-badge .app-icon, #studentFilters .app-icon { width: 16px; height: 16px; }
+#modalToggleChat.has-unread::after { content: ""; width: 8px; height: 8px; background: #d52f43; border-radius: 50%; }
+@media (max-width: 780px) {
+  #studentFilters .app-icon, .student-mode-badge .app-icon { display: none; }
 }

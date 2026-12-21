@@ -11,7 +11,7 @@ const makeElement = () => ({
   getContext() { return { measureText: text => ({ width: text.length * 8 }) }; },
 });
 const context = vm.createContext({
-  console, crypto, document: { createElement: makeElement },
+  console, crypto, window: {getComputedStyle: () => ({position: "absolute"})}, document: { createElement: makeElement },
   setTimeout(fn, delay) { assert.equal(delay, 300); timers.set(++nextTimer, fn); return nextTimer; },
   clearTimeout(id) { timers.delete(id); },
 });
@@ -34,6 +34,7 @@ function board() {
     _updateTextCountLabel() {}, _listen(el, event, fn) { (el.listeners ||= {})[event] = fn; },
   });
   wb.textEditor = wb._createTextEditor();
+  assert.equal(wb.canvas.parentElement.style.position, undefined, "preserve positioned modal layout");
   return wb;
 }
 function input(wb, value) {

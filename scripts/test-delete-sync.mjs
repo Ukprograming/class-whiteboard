@@ -31,7 +31,6 @@ Object.assign(context, {
   boardSyncRevision: 0, forceNextBoardSync: false, monitorRefreshRevision: 0,
   modalReceiver, modalGapTimer: null, clearTimeout, recordDiagnostic() {}, acknowledgeModalSnapshot() {},
   scheduleModalResync(reason) { throw new Error(`Unexpected gap: ${reason}`); },
-  sharedBoardSession: null, applyingSharedBoardRemote: false,
   scheduleStudentDraftSave() {},
   isCurrentMonitorResponse: (id, request) => id === "student" && request === "monitor",
   isStaleStudentBoardRevision: (_, value) => value <= revision,

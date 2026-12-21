@@ -14,8 +14,8 @@
       "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
   </script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-  <link href="./clear-blue.css?v=20260930-header-mode-chat" rel="stylesheet" />
-  <script type="module" src="./js/clear-blue-ui.js?v=20260918-controls"></script>
+  <link href="./clear-blue.css?v=20260930-header-mode-chat&amp;classroom-ui=20261221" rel="stylesheet" />
+  <script type="module" src="./js/clear-blue-ui.js?v=20260918-controls&amp;classroom-ui=20261221"></script>
 </head>
 
 <body class="app-root teacher-app">
@@ -23,14 +23,27 @@
   <!-- ホワイトボード (全画面) -->
   <div id="boardContainer" class="board-container full-screen">
     <canvas id="whiteboard"></canvas>
+    <div id="selectionActions" class="selection-actions" role="group" aria-label="選択した項目の操作" hidden>
+      <button id="groupBtn" type="button" class="icon-btn" title="グループ化" aria-label="グループ化" hidden>
+        <span class="material-symbols-rounded">group_work</span><span class="material-symbols-rounded">group_off</span>
+      </button>
+      <button id="lockBtn" type="button" class="icon-btn" title="ロック" aria-label="ロック">
+        <span class="material-symbols-rounded">lock</span><span class="material-symbols-rounded">lock_open</span>
+      </button>
+    </div>
   </div>
 
   <!-- 生徒画面確認ビュー (全画面オーバーレイ) -->
   <div id="studentViewContainer" class="student-view full-screen hidden">
     <div class="view-header">
-      <h2>生徒画面確認</h2>
-      <p id="studentsInfo" class="students-info">接続中の生徒: 0人</p>
-      <p class="students-info-note">現在ログインしている生徒だけが表示されます。登録済みの生徒は「クラス・生徒管理」で確認できます。</p>
+      <h2>生徒画面</h2>
+      <p id="studentsInfo" class="students-info">0人が接続中</p>
+      <nav id="studentFilters" aria-label="表示する生徒のモード">
+        <button type="button" data-filter="all" aria-pressed="true">すべて <b>0</b></button>
+        <button type="button" data-filter="whiteboard" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">edit_note</span>ボード <b>0</b></button>
+        <button type="button" data-filter="notebook" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">assignment</span>ノート <b>0</b></button>
+        <button type="button" data-filter="screen" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">screen_share</span>画面共有 <b>0</b></button>
+      </nav>
     </div>
     <div id="tileGrid" class="tile-grid">
       <!-- teacher.js が .tile を追加 -->
@@ -66,7 +79,6 @@
           <button id="teacherDistributeBoardBtn"><span class="material-symbols-rounded">send</span> クラス全員に配布</button>
           <button id="teacherAssignmentCheckBtn"><span class="material-symbols-rounded">assignment_turned_in</span> 課題チェック</button>
           <button id="teacherManageClassesBtn"><span class="material-symbols-rounded">group</span> クラス・生徒管理</button>
-          <button id="teacherSharedBoardToggleBtn"><span class="material-symbols-rounded">groups</span> 共同編集を開始</button>
           <hr>
           <button id="exportPdfBtn"><span class="material-symbols-rounded">picture_as_pdf</span> PDF出力</button>
           <button id="exportPngBtn"><span class="material-symbols-rounded">image</span> PNG出力</button>
@@ -79,7 +91,8 @@
       </div>
     </div>
 
-  <nav class="page-toolbar" aria-label="ホワイトボードのページ">
+  <button id="pageMenuBtn" class="icon-btn" type="button" title="ページ管理" aria-label="ページ管理" aria-expanded="false" aria-controls="pageToolbar"><span class="material-symbols-rounded">library_books</span></button>
+  <nav id="pageToolbar" class="page-toolbar" aria-label="ホワイトボードのページ">
     <div id="pageTabs" class="page-tabs" role="tablist"></div>
     <button id="pageAddBtn" class="page-tool-btn" type="button" title="ページを追加" aria-label="ページを追加">
       <span class="material-symbols-rounded">add</span>
@@ -100,7 +113,7 @@
         <span class="control-label">ホワイトボード</span></button>
         <button id="teacherModeStudentView" class="mode-btn" title="生徒画面確認">
           <span class="material-symbols-rounded">grid_view</span>
-        <span class="control-label">生徒画面</span></button>
+        <span class="control-label">生徒画面</span><b id="studentCount">0</b></button>
         <!-- ノート確認は一旦非表示または必要なら追加 -->
         <!-- <button id="teacherModeNotebook" class="mode-btn" title="ノート確認"><span class="material-symbols-rounded">assignment</span></button> -->
       </div>
@@ -580,29 +593,24 @@
   <!-- 右下 フローティングズーム & 編集ツール -->
   <div class="floating-bottom-right">
     <div class="edit-tools">
-      <div id="backgroundStyleControl" class="segmented-control background-style-control" role="group" aria-label="背景">
-        <button type="button" data-background-style="grid" aria-pressed="true" title="グリッド">グリッド</button>
-        <button type="button" data-background-style="ruled" aria-pressed="false" title="横罫線">横罫線</button>
-        <button type="button" data-background-style="blank" aria-pressed="false" title="白紙">白紙</button>
-      </div>
+      <select id="backgroundStyleControl" title="背景の罫線" aria-label="背景の罫線">
+        <option value="grid">グリッド</option>
+        <option value="ruled">横罫線</option>
+        <option value="blank">白紙</option>
+      </select>
       <div class="divider-vertical"></div>
-      <button id="undoBtn" class="icon-btn" type="button" title="元に戻す" aria-label="元に戻す" disabled><span class="material-symbols-rounded" aria-hidden="true">undo</span><span class="edit-label" aria-hidden="true">戻る</span></button>
-      <button id="redoBtn" class="icon-btn" type="button" title="やり直す" aria-label="やり直す" disabled><span class="material-symbols-rounded" aria-hidden="true">redo</span><span class="edit-label" aria-hidden="true">やり直す</span></button>
-      <button id="clearBtn" class="icon-btn" title="全消去"><span class="material-symbols-rounded">delete</span><span class="edit-label" aria-hidden="true">全消去</span></button>
-      <div class="divider-vertical"></div>
-      <button id="groupBtn" class="icon-btn" title="グループ化"><span
-          class="material-symbols-rounded">group_work</span><span class="edit-label" aria-hidden="true">グループ</span></button>
-      <button id="lockBtn" class="icon-btn" title="ロック"><span class="material-symbols-rounded">lock</span><span class="edit-label" aria-hidden="true">ロック</span></button>
+      <button id="undoBtn" class="icon-btn" type="button" title="元に戻す" aria-label="元に戻す" disabled><span class="material-symbols-rounded" aria-hidden="true">undo</span></button>
+      <button id="redoBtn" class="icon-btn" type="button" title="やり直す" aria-label="やり直す" disabled><span class="material-symbols-rounded" aria-hidden="true">redo</span></button>
       <div class="divider-vertical"></div>
       <button id="bringToFrontBtn" class="icon-btn" title="前面へ"><span
-          class="material-symbols-rounded">flip_to_front</span><span class="edit-label" aria-hidden="true">最前面へ</span></button>
+          class="material-symbols-rounded">flip_to_front</span></button>
       <button id="sendToBackBtn" class="icon-btn" title="背面へ"><span
-          class="material-symbols-rounded">flip_to_back</span><span class="edit-label" aria-hidden="true">最背面へ</span></button>
+          class="material-symbols-rounded">flip_to_back</span></button>
     </div>
 
     <div class="zoom-controls">
       <button id="zoomOutBtn" class="icon-btn"><span class="material-symbols-rounded">remove</span></button>
-      <span id="zoomLevel">100%</span>
+      <button id="zoomLevel" type="button" title="全体表示" aria-label="全体表示">100%</button>
       <button id="zoomInBtn" class="icon-btn"><span class="material-symbols-rounded">add</span></button>
     </div>
   </div>
@@ -792,31 +800,29 @@
   <!-- 生徒画面拡大モーダル -->
   <div id="studentModalBackdrop" class="student-modal-backdrop">
     <div class="student-modal-frame">
-      <!-- ★ ここにタイトルバーを移動 -->
       <div class="modal-header-overlay">
-        <div id="studentModalTitle" class="modal-title">生徒の画面</div>
+        <button id="modalBackToList" type="button"><span class="material-symbols-rounded">grid_view</span>一覧</button>
+        <div id="studentModalTitle" class="visually-hidden" aria-live="polite">生徒の画面</div>
+        <strong id="modalStudentName"></strong>
+        <span id="modalModeBadge" class="student-mode-badge"></span>
         <nav class="student-modal-navigation" aria-label="生徒の画面を切り替え">
           <button id="studentModalPreviousBtn" class="student-modal-navigation-btn" type="button" title="前の生徒" aria-label="前の生徒">
-            <span class="material-symbols-rounded">arrow_back</span>
+            <span class="material-symbols-rounded">arrow_back</span><span class="nav-name">前の生徒</span>
           </button>
+          <span id="modalPosition"></span>
           <button id="studentModalNextBtn" class="student-modal-navigation-btn" type="button" title="次の生徒" aria-label="次の生徒">
-            <span class="material-symbols-rounded">arrow_forward</span>
+            <span id="modalNextName" class="nav-name"></span><span class="material-symbols-rounded">arrow_forward</span>
           </button>
         </nav>
-        <button id="modalShareToStudentBtn" class="share-btn">
-          生徒に送信
-        </button>
-        <button id="modalRestoreFeedbackBtn" class="share-btn" type="button" hidden>
-          送ったフィードバックを表示
-        </button>
-        <button id="studentModalCloseBtn" class="icon-btn">
+        <button id="studentModalCloseBtn" class="icon-btn" aria-label="一覧に戻る">
           <span class="material-symbols-rounded">close</span>
         </button>
       </div>
 
-      <!-- 左のツールサイドバー -->
+      <!-- 個別添削とチャット -->
       <div id="studentModalSidebar" class="modal-sidebar">
         <div class="sidebar-content">
+          <strong class="correction-title">添削</strong>
           <div class="modal-tool-strip" aria-label="注釈ツール">
             <button id="modalToolPen" class="wb-btn" data-tool="pen" title="ペン" aria-label="ペン" aria-expanded="false">
               <span class="material-symbols-rounded">edit</span>
@@ -879,7 +885,13 @@
             </div>
           </div>
 
-          <section class="student-modal-chat" aria-label="選択中の生徒とのチャット">
+          <div id="modalEditHint"></div>
+          <div class="correction-actions">
+            <button id="modalShareToStudentBtn" class="share-btn" type="button">画像を送る</button>
+            <button id="modalRestoreFeedbackBtn" class="share-btn" type="button" hidden>送った画像を表示</button>
+            <button id="modalToggleChat" type="button" aria-expanded="false" aria-controls="modalChatPanel">チャット</button>
+          </div>
+          <section id="modalChatPanel" class="student-modal-chat" aria-label="選択中の生徒とのチャット">
             <header class="student-modal-chat-header">
               <span class="material-symbols-rounded">chat</span>
               <div>
@@ -905,7 +917,13 @@
           </div>
         </div>
 
-      <!-- 右側：ホワイトボード表示エリア -->
+      <nav class="modal-view-tools" aria-label="生徒画面の表示範囲">
+        <button type="button" id="modalZoomOut" aria-label="縮小">−</button>
+        <output id="modalZoomLevel">100%</output>
+        <button type="button" id="modalZoomIn" aria-label="拡大">＋</button>
+        <button type="button" id="modalFit">全体表示</button>
+        <button type="button" id="modalFollow">生徒と同じ表示</button>
+      </nav>
       <div id="studentModalBoardContainer" class="modal-board-container">
         <canvas id="studentModalCanvas"></canvas>
         <div
@@ -929,11 +947,11 @@
 
 
   <!-- Supabase config; Socket.IO is loaded only for the legacy fallback. -->
-  <script src="./js/app-config.js"></script>
+  <script src="./js/app-config.js?v=20261221"></script>
   <script src="./js/local-config-loader.js"></script>
   <script src="./js/legacy-socket-loader.js"></script>
   <!-- モジュール -->
-  <script type="module" src="./js/teacher.js?v=monitor-sync-20260819-modal-image-viewport-20260822-draw-style-20260824-modal-tools-20260824&amp;highlighter-settings=20260824&amp;png-stamps=20260824&amp;realtime-scale=20260902&amp;asset-lifecycle=20260824&amp;realtime-duplex=20260824&amp;session-recovery=20260824&amp;eraser-hit=20260825&amp;student-delete=20260826&amp;timer-tool=20260826&amp;table-tool=20260901b&amp;forms=20260830b&amp;student-bulk-import=20260831b&amp;form-privacy=20260831&amp;form-excel-history=20260831&amp;form-images=20260901&amp;youtube=20260831b&amp;assignments=20260901b&amp;camera-tool=20260902b&amp;edit-selection=20260902&amp;history-delete=20260904&amp;new-board=20260904b&amp;auth-singleton=20260904&amp;media-file=20260904&amp;mode-presence=20260905&amp;auth-load=20260905&amp;pdf-render=20260905&amp;insert-auto-select=20260905&amp;zoom-step=20260909&amp;media-background=20260910&amp;media-upload=20260911&amp;ruled-spacing=20260911&amp;word-count=20260911b&amp;text-live=20260929&amp;tooltip=20260929&delete-sync=20260911&amp;security-reliability=20260912&amp;production-fixes=20260915&amp;draft-recovery=20260915&amp;text-layout=20260916&amp;redo-login=20260917&amp;clear-blue=20260917&amp;independent-controls=20260918&amp;laser=20260922&amp;compact-pages=20260923&amp;shape-recognition=20260924c&amp;arrow-tip=20260924&amp;stamp-refresh=20260924&amp;management-delete=20260928&amp;teacher-mode-position=20260929&monitor-recovery=20260929&amp;student-tiles=20260930&amp;camera-layout=20260930&amp;notebook-modal=20261023&amp;modal-student-name=20261117"></script>
+  <script type="module" src="./js/teacher.js?v=monitor-sync-20260819-modal-image-viewport-20260822-draw-style-20260824-modal-tools-20260824&amp;highlighter-settings=20260824&amp;png-stamps=20260824&amp;realtime-scale=20260902&amp;asset-lifecycle=20260824&amp;realtime-duplex=20260824&amp;session-recovery=20260824&amp;eraser-hit=20260825&amp;student-delete=20260826&amp;timer-tool=20260826&amp;table-tool=20260901b&amp;forms=20260830b&amp;student-bulk-import=20260831b&amp;form-privacy=20260831&amp;form-excel-history=20260831&amp;form-images=20260901&amp;youtube=20260831b&amp;assignments=20260901b&amp;camera-tool=20260902b&amp;edit-selection=20260902&amp;history-delete=20260904&amp;new-board=20260904b&amp;auth-singleton=20260904&amp;media-file=20260904&amp;mode-presence=20260905&amp;auth-load=20260905&amp;pdf-render=20260905&amp;insert-auto-select=20260905&amp;zoom-step=20260909&amp;media-background=20260910&amp;media-upload=20260911&amp;ruled-spacing=20260911&amp;word-count=20260911b&amp;text-live=20260929&amp;tooltip=20260929&delete-sync=20260911&amp;security-reliability=20260912&amp;production-fixes=20260915&amp;draft-recovery=20260915&amp;text-layout=20260916&amp;redo-login=20260917&amp;clear-blue=20260917&amp;independent-controls=20260918&amp;laser=20260922&amp;compact-pages=20260923&amp;shape-recognition=20260924c&amp;arrow-tip=20260924&amp;stamp-refresh=20260924&amp;management-delete=20260928&amp;teacher-mode-position=20260929&monitor-recovery=20260929&amp;student-tiles=20260930&amp;camera-layout=20260930&amp;notebook-modal=20261023&amp;modal-student-name=20261117&amp;individual-boards=20261221&amp;classroom-ui=20261221"></script>
 </body>
 
 </html>

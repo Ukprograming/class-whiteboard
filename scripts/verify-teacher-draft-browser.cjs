@@ -17,7 +17,6 @@ export const boardApi = {
   hydrateDraftAssets: async boardData => ({ boardData, failedAssetPaths: [] }),
   listFolders: async () => ({ ok: true, folders: [] }),
   listBoards: async () => ({ ok: true, files: [] }),
-  getActiveSharedBoard: async () => null,
   saveBoard: async payload => {
     window.fixtureLastSave = structuredClone(payload);
     return { ok: true, fileId: payload.fileId || '22222222-2222-4222-8222-222222222222', fileName: payload.fileName, assetReferences: [] };

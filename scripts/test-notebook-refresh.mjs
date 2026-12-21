@@ -51,8 +51,9 @@ const c = vm.createContext({
   console: { ...console, warn: (...args) => warnings.push(args), log() {} },
   setTimeout: clock.setTimer, clearTimeout: clock.clearTimer,
   createThumbnailSender: options => createThumbnailSender({ ...options, ...clock, random: () => 0.5 }),
-  document: { createElement: canvas },
-  currentClassCode: "CLASS", nickname: "student", viewMode: "notebook", captureMode: "whiteboard",
+  document: { createElement: canvas, getElementById: () => null },
+  currentClassCode: "CLASS", nickname: "student", viewMode: "notebook", notebookCameraGeneration: 0, notebookSharing: false,
+  closeExpandedNotebookPanel() {}, setNotebookSharing(active) { c.notebookSharing = active; },
   CAPTURE_INTERVAL_MS: 5000, currentStream: null, notebookPreviewTimerId: null,
   highQualityMode: false, selectedCorners: [{ nx: .1, ny: .1 }, { nx: .9, ny: .1 }, { nx: .9, ny: .9 }, { nx: .1, ny: .9 }],
   previewCanvas: preview, previewCtx: preview.getContext(), srcCanvas: original, srcCtx: original.getContext(),
@@ -65,9 +66,9 @@ const c = vm.createContext({
     return stream;
   } } },
   alert: message => { throw new Error(message); },
-  updateNotebookCaptureLayout() {}, updateCornerSelectionUI() {},
+  updateNotebookCaptureLayout() {}, updateCornerSelectionUI() {}, cornersLocked:true,
   encodeCanvasForRealtime: input => input.frame,
-  getOrderedCornersFromClicks: () => c.selectedCorners,
+  getOrderedCornersFromClicks: () => c.selectedCorners.length === 4 ? c.selectedCorners : null,
   renderPerspectiveCorrection(input, output, points) {
     assert.equal(points.length, 4);
     output.frame = `corrected:${input.frame}`;
@@ -98,6 +99,10 @@ assert.equal(preview.frame, "corrected:fine writing", "student preview updates w
 assert.equal(sent.length, 0, "local preview does not send without a teacher list request");
 
 handlers["student-view-start"]();
+await advance(6000);
+assert.equal(sent.length,0,"teacher list alone cannot start sharing");
+c.notebookSharing=true;
+c.sendWhiteboardThumbnail();
 await advance(2500);
 assert.equal(sent.length, 1);
 const firstSample = c.sampleThumbnail();
@@ -134,7 +139,10 @@ assert(sent.length > failedCount);
 assert.equal(sent.at(-1).dataUrl, "corrected:recovered");
 
 const staleMetadata = c.videoEl.onloadedmetadata;
+const corners=c.selectedCorners;
 await clicks.click(); c.videoEl.onloadedmetadata();
+assert.equal(c.notebookSharing,false);
+c.selectedCorners=corners;
 staleMetadata();
 assert.equal(streams[0].getTracks()[0].readyState, "ended");
 handlers["student-view-stop"]();
@@ -158,5 +166,25 @@ c.videoEl.frame = "after stop";
 await advance(10000);
 assert.equal(preview.frame, finalPreview);
 assert.equal(c.currentStream, null);
+
+// A late grant from the first of two clicks must never replace a newer stream.
+c.viewMode = "notebook";
+const pending = [];
+c.navigator.mediaDevices.getUserMedia = () => new Promise(resolve => pending.push(resolve));
+const streamsForGrant = [0, 1, 2].map(() => {
+  const track = { readyState: "live", stop() { this.readyState = "ended"; } };
+  return { getTracks: () => [track] };
+});
+const firstGrant = clicks.click();
+const secondGrant = clicks.click();
+pending[1](streamsForGrant[1]); await secondGrant;
+pending[0](streamsForGrant[0]); await firstGrant;
+assert.equal(c.currentStream, streamsForGrant[1]);
+assert.equal(streamsForGrant[0].getTracks()[0].readyState, "ended");
+const finalGrant = clicks.click();
+c.stopNotebookCamera();
+pending[2](streamsForGrant[2]); await finalGrant;
+assert(streamsForGrant.every(stream => stream.getTracks()[0].readyState === "ended"));
+assert.equal(c.videoEl.srcObject, null);
 
 console.log("Notebook refresh passed: fine edits, periodic local preview and teacher images, list stop/resume, retry, shared send budget and camera cleanup (local fixtures).");

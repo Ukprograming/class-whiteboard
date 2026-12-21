@@ -92,7 +92,6 @@ const basePayload = { fileId, fileName: "保存テスト", folderPath: "", board
     distribution_id: "99000000-0000-4000-8000-000000000001",
     assignment_submitted_at: "2026-09-01T00:00:00.000Z",
     source_board_id: "aa000000-0000-4000-8000-000000000001",
-    shared_board_id: null,
   };
   const harness = createHarness({ existing, failCommit: true });
   const imageUrl = URL.createObjectURL(new Blob(["image"], { type: "image/png" }));

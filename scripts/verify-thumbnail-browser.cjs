@@ -10,7 +10,7 @@ export const supabaseEnabled = true;
 export const authApi = { getStudentSession: async () => ({classCode:'TEST',studentLoginId:'one'}), signOut:async()=>{} };
 export const getStudentLoginHints = () => [];
 export const assignmentApi = {listPendingStudentAssignments:async()=>({assignments:[]})};
-export const boardApi = {enabled:true,getActiveSharedBoard:async()=>null,saveRealtimeBoardSnapshot:async()=>({snapshotPath:'fixture',assetReferences:[]})};
+export const boardApi = {enabled:true,saveRealtimeBoardSnapshot:async()=>({snapshotPath:'fixture',assetReferences:[]})};
 export function createRealtimeBridge(){
   const handlers = new Map();
   window.fixtureReceive = (name,payload={}) => (handlers.get(name)||[]).forEach(fn=>fn(payload));

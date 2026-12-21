@@ -15,7 +15,6 @@ const backend = `
 export const supabaseEnabled=false, supabase=null;
 export const authApi={}, assignmentApi={}, boardApi={
   enabled:true,
-  getActiveSharedBoard:async()=>({sharedBoard:null}),
   async saveNotebookMonitorImage({blob}) {
     const dataUrl=await new Promise(resolve=>{const reader=new FileReader(); reader.onload=()=>resolve(reader.result); reader.readAsDataURL(blob)});
     return window.saveNotebookFrame(dataUrl);
@@ -185,15 +184,10 @@ window.notebookFixture={sample:sampleThumbnail,corners:()=>selectedCorners.lengt
       }
       assert.deepEqual(layout.overflow, [], `${phase} controls fit at ${width}x${height}`);
       assert(layout.rootOverflow <= 1, `${phase} no horizontal scroll at ${width}x${height}`);
-      assert.equal(layout.panels.length, phase === 'camera' ? 1 : 2);
+      assert.equal(layout.panels.length, 1);
       assert(layout.panels.every(panel => panel.width > 250 && panel.height > 200));
       if (phase === 'camera') assert(layout.panels[0].name.includes('video-section'));
-      else if (width > 760) {
-        assert(Math.abs(layout.panels[0].y-layout.panels[1].y) < 1, 'side by side on tablets and desktops');
-        assert(layout.panels[1].x > layout.panels[0].x);
-      } else {
-        assert(layout.panels[1].y > layout.panels[0].y, 'stacked on narrow screens');
-      }
+      else assert(layout.panels[0].name.includes('preview-section'));
       layouts.push({phase,width,height,...layout});
       if ([1366,768,375].includes(width)) await student.screenshot({path:`output/playwright/notebook-refresh/${phase}-${width}.png`});
     };
@@ -219,6 +213,19 @@ window.notebookFixture={sample:sampleThumbnail,corners:()=>selectedCorners.lengt
     assert(box && rect.width > 0);
     for (const [x,y] of [[.2,.15],[.8,.2],[.85,.85],[.15,.8]]) await student.mouse.click(rect.x+rect.width*x,rect.y+rect.height*y);
     assert.equal(await student.evaluate(() => notebookFixture.corners()), 4);
+    assert.equal(await student.evaluate(() => notebookFixture.sample()),null);
+    await student.evaluate(()=>{
+      fixtureBridge.receive('student-view-start',{});
+      fixtureBridge.receive('start-monitoring',{teacherSocketId:'teacher',monitorRequestId:'private'});
+    });
+    await student.waitForTimeout(1200);
+    assert.equal(await student.evaluate(()=>fixtureSent.length),0);
+    assert.equal(notebookUploads,0,'monitoring cannot publish a private preview');
+    await student.evaluate(()=>{
+      fixtureBridge.receive('stop-monitoring',{monitorRequestId:'private'});
+      fixtureBridge.receive('student-view-stop',{});
+    });
+    await student.locator('#shareNotebookBtn').click();
     const initial = await student.locator('#previewCanvas').evaluate(canvas => canvas.toDataURL());
     const sample = await student.evaluate(() => [...notebookFixture.sample().pixels]);
     await student.evaluate(() => paintNotebook(1));
@@ -311,25 +318,39 @@ window.notebookFixture={sample:sampleThumbnail,corners:()=>selectedCorners.lengt
       window.layoutFeedback=canvas.toDataURL();
       fixtureBridge.receive('teacherSharedImage',{imageData:window.layoutFeedback});
     });
-    await student.waitForFunction(() => document.querySelector('.feedback-section').classList.contains('has-feedback'));
     for (const [width,height] of viewports) await auditLayout('corrected',width,height);
-    for (const width of [375,320]) {
+    await student.setViewportSize({width:1024,height:768});
+    await student.locator('#chatToggleBtn').click();
+    await student.locator('.chat-correction img').waitFor();
+    await student.locator('#chatPanel').evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+    await student.screenshot({path:'output/playwright/notebook-refresh/chat.png'});
+    for (const width of [375,320,1366]) {
       await student.setViewportSize({width,height:667});
-      await student.locator('.feedback-section').scrollIntoViewIfNeeded();
-      if (width===375) await student.screenshot({path:'output/playwright/notebook-refresh/corrected-feedback-375.png'});
-      await student.locator('#feedbackExpandBtn').click();
+      await student.locator('.chat-correction').click();
       await student.locator('#feedbackZoomInBtn').click();
-      const fits = await student.locator('.feedback-section').evaluate(section => [...section.querySelectorAll('button')].filter(e=>e.getClientRects().length).every(e=>{
+      const fits = await student.locator('#feedbackDialog').evaluate(section => [...section.querySelectorAll('button')].filter(e=>e.getClientRects().length).every(e=>{
         const r=e.getBoundingClientRect(); return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight;
       }));
-      assert(fits,`expanded feedback controls fit at ${width}px`);
-      await student.locator('#feedbackExpandBtn').click();
+      assert(fits,'feedback controls fit at '+width);
+      await student.keyboard.press('Escape');
+      assert(!await student.locator('#feedbackZoomInBtn').isVisible());
     }
+    await student.locator('#chatCloseBtn').click();
     await student.setViewportSize({width:1366,height:900});
-    await student.locator('#feedbackExpandBtn').click();
-    await student.locator('#feedbackZoomInBtn').click();
-    await student.keyboard.press('Escape');
-    assert(!await student.locator('#feedbackZoomInBtn').isVisible());
+    await student.locator('#shareNotebookBtn').click();
+    assert.equal(await student.evaluate(() => notebookFixture.sample()),null);
+    const afterStop=await student.evaluate(()=>fixtureSent.length);
+    await student.evaluate(()=>{
+      fixtureBridge.receive('student-view-start',{});
+      fixtureBridge.receive('start-monitoring',{teacherSocketId:'teacher',monitorRequestId:'paused'});
+    });
+    await student.waitForTimeout(5300);
+    assert.equal(await student.evaluate(()=>fixtureSent.length),afterStop);
+    assert.equal(notebookUploads,finalUploadCount,'no uploads on another monitor request after stopping');
+    await student.evaluate(()=>{
+      fixtureBridge.receive('stop-monitoring',{monitorRequestId:'paused'});
+      fixtureBridge.receive('student-view-stop',{});
+    });
     await student.locator('#resetPerspectiveBtn').click();
     assert.equal(await student.evaluate(() => notebookFixture.corners()),0);
     // Receiving feedback while its panel is hidden must fit correctly on return.
@@ -345,11 +366,16 @@ window.notebookFixture={sample:sampleThumbnail,corners:()=>selectedCorners.lengt
     await selectCorners();
     assert.equal(await student.evaluate(() => notebookFixture.corners()),4);
     assert(!await student.evaluate(() => document.body.classList.contains('notebook-panel-expanded')),'completing expanded camera closes expansion');
+    await student.locator('#chatToggleBtn').click();
+    assert.equal(await student.locator('.chat-correction').count(),2);
+    await student.locator('.chat-correction').last().click();
     await student.waitForFunction(() => {
       const image=document.querySelector('#feedbackImage'), viewport=document.querySelector('#feedbackViewport');
       const r=image.getBoundingClientRect(), v=viewport.getBoundingClientRect();
       return r.width>0 && r.height>0 && r.left>=v.left-1 && r.right<=v.right+1 && r.top>=v.top-1 && r.bottom<=v.bottom+1;
     });
+    await student.locator('#feedbackCloseBtn').click();
+    await student.locator('#chatCloseBtn').click();
     await student.locator('#resetPerspectiveBtn').click();
     await student.locator('#startCameraBtn').click();
     await student.waitForFunction(() => fixtureStreams.length === 2 && document.querySelector('#video').srcObject === fixtureStreams[1]);

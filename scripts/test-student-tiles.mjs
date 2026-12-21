@@ -51,6 +51,7 @@ class Element {
   set innerHTML(value) { this.children = []; }
   get options() { return this.children; }
   appendChild(child) { this.children.push(child); }
+  prepend(child) { this.children.unshift(child); }
   addEventListener(type, callback) { this.listeners[type] = callback; }
   setAttribute() {}
   querySelector(selector) { return this.children.find(c => selector === "img" ? c.tag === "img" : c.className === selector.slice(1)); }
@@ -63,15 +64,16 @@ function slice(start, end) {
 }
 const handlers = {}, sent = [], monitored = [];
 const c = vm.createContext({
-  console, studentTileRegistry: createStudentTileRegistry(),
+  console, replaceMaterialIcons() {}, studentTileRegistry: createStudentTileRegistry(),
   socket: { on: (name, fn) => { handlers[name] = fn; }, emit: (name, payload) => { sent.push({ name, ...payload }); } },
-  document: { createElement: tag => new Element(tag) },
+  document: { createElement: tag => new Element(tag), getElementById: () => null, querySelectorAll: () => [] },
   tileGrid: new Element("div"), chatTargetSelect: new Element("select"),
+  chatInput: {value:""}, renderChatMessagesForTarget() {},
   connectedStudentSocketIds: new Set(), latestThumbnails: {}, latestModeByStudent: {}, latestViewportByStudent: {},
   currentClassCode: "A", currentTeacherViewMode: "student", supabaseEnabled: true,
   studentListForBoardScope: [], studentNameMap: {}, studentsInfo: {},
   chatHistories: {}, unreadStudentIds: new Set(), unreadTemplateKindsByStudentId: new Map(), activeChatTargetSocketId: "",
-  currentMonitoringStudentSocketId: null, notebookStudents: {},
+  modalBoardLoadState:"ready", currentMonitoringStudentSocketId: null, notebookStudents: {},
   normalizeChatTemplateKind: value => value, CHAT_TEMPLATE_NOTICE: {}, openChatForStudent() {},
   updateModalChatTargetLabel() {}, updateStudentModalNavigation() {}, updateNotebookTile() {}, updateNotebookInfo() {},
   startMonitoringStudent: (socketId, nickname) => { c.currentMonitoringStudentSocketId = socketId; monitored.push({ socketId, nickname }); },
@@ -83,7 +85,7 @@ sendImage("old");
 assert.equal(c.tileGrid.children.length, 0);
 handlers["student-list-update"]([student("old")]);
 assert.equal(c.tileGrid.children.length, 1);
-c.tileGrid.children[0].listeners.click();
+c.tileGrid.children[0].querySelector(".tile-open").listeners.click();
 assert.equal(monitored.at(-1).socketId, "old");
 c.activeChatTargetSocketId = "old";
 c.chatHistories.old = [{ text: "keep this", timestamp: 1 }];
@@ -95,7 +97,7 @@ sendImage("old", "obsolete-board");
 assert.equal(c.tileGrid.children.length, 1);
 assert.equal(c.tileGrid.children[0].dataset.studentSocketId, "new");
 assert.equal(c.tileGrid.children[0].querySelector("img").src, "current-board");
-assert.equal(c.studentsInfo.textContent, "接続中の生徒: 1人");
+assert.equal(c.studentsInfo.textContent, "1人が接続中");
 assert.equal(c.studentListForBoardScope.length, 1);
 assert.equal(c.chatTargetSelect.options.length, 2, "one placeholder and one student");
 assert.equal(c.chatTargetSelect.options[1].value, "new");
@@ -113,12 +115,14 @@ assert.equal(c.chatHistories.new.at(-1).text, "from another tab");
 assert.equal(c.chatHistories.old, undefined, "another live tab does not create a second chat target");
 assert.equal(monitored.at(-1).socketId, "new", "open monitoring follows the replacement connection");
 assert(sent.some(x => x.name === "student-view-start-targeted" && x.targetStudentSocketId === "new"));
-c.tileGrid.children[0].listeners.click();
+c.tileGrid.children[0].querySelector(".tile-open").listeners.click();
 assert.equal(monitored.at(-1).socketId, "new");
 handlers["student-list-update"]([student("new")]);
 sendImage("old");
 assert.equal(c.tileGrid.children.length, 1);
+c.chatInput.value = "student-specific draft";
 handlers["student-list-update"]([]);
+assert.equal(c.chatInput.value, "", "clearing an unavailable chat target clears its draft");
 sendImage("new");
 assert.equal(c.tileGrid.children.length, 0);
 c.unreadStudentIds.delete("new");
@@ -135,6 +139,7 @@ Object.assign(c, {
   Image: class { constructor() { decodedImage = this; this.width = 640; this.height = 480; } },
   isCurrentMonitorResponse: (id, request) => id === c.currentMonitoringStudentSocketId && request === "request",
   modalCurrentStudentMode: "whiteboard", modalShowingSavedFeedback: false,
+  clearModalImageViewport(){}, setModalBoardLoadState(){},
   modalImageLoadSequence: 0,
   modalCanvas: null, modalCtx: null, modalTitle: null, modalBoard: null,
   setModalImageLayerMode() {}, updateModalRestoreFeedbackButton() {},
@@ -145,6 +150,15 @@ await handlers["student-screen-update"]({ studentSocketId: "reload", nickname: "
 assert(decodedImage);
 handlers["student-list-update"]([student("replacement")]);
 decodedImage.onload();
-assert.equal(c.tileGrid.children.length, 0);
+assert.equal(c.tileGrid.children.length, 1);
+assert.equal(c.tileGrid.children[0].querySelector("img").hidden,true,"replacement waits for its own preview");
+c.currentMonitoringStudentSocketId = null;
+handlers["student-list-update"]([{...student("replacement"),mode:"notebook",notebookSharing:false}]);
+handlers["student-thumbnail"]({socketId:"replacement",mode:"notebook",dataUrl:"late"});
+assert.equal(c.tileGrid.children[0].querySelector("img").hidden,true,"paused student rejects late image");
+c.tileGrid.dataset.filter="whiteboard"; c.renderTiles();
+assert.equal(c.tileGrid.children.length,0);
+c.tileGrid.dataset.filter="notebook"; c.renderTiles();
+assert.equal(c.tileGrid.children.length,1);
 assert.match(readFileSync("public/teacher.html", "utf8"), /student-tiles=20260930/);
 console.log("Student tiles passed: account deduplication, stable connection choice, stale images, Presence ordering, bounded pending images, class isolation, tile clicks, monitoring and chat handoff (local transport).");

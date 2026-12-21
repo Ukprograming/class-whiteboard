@@ -4027,6 +4027,10 @@ body.camera-capture-open {
   font-weight: 750;
 }
 
+.student-form-question:not(.is-answered) .student-form-saved-label {
+  color: #9a5b13;
+}
+
 @media (max-width: 700px) {
   .form-panel {
     left: max(8px, env(safe-area-inset-left));

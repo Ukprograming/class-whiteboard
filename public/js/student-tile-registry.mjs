@@ -48,6 +48,7 @@ export function createStudentTileRegistry({ now = Date.now, pendingTtlMs = 15000
       const id = student.socketId;
       const waiting = pending.get(id);
       const info = previews[id] || (waiting && now() - waiting.at <= pendingTtlMs ? waiting.info : null);
+      if (notebookPaused(id)) continue;
       if (info) nextPreviews[id] = { ...info, nickname: student.nickname || info.nickname, mode: info.mode || student.mode || "whiteboard" };
     }
     previews = nextPreviews;
@@ -62,6 +63,11 @@ export function createStudentTileRegistry({ now = Date.now, pendingTtlMs = 15000
     return entry ? selected.get(entry.key)?.socketId || "" : "";
   }
 
+  function notebookPaused(socketId) {
+    const student = connections.get(socketId);
+    return student?.mode === "notebook" && student.notebookSharing === false;
+  }
+
   function receiveThumbnail(socketId, info) {
     if (!socketId || !info?.dataUrl) return false;
     if (!connections.has(socketId)) {
@@ -74,10 +80,10 @@ export function createStudentTileRegistry({ now = Date.now, pendingTtlMs = 15000
       }
       return false;
     }
-    if (selectedSocketId(socketId) !== socketId) return false;
+    if (selectedSocketId(socketId) !== socketId || notebookPaused(socketId)) return false;
     previews[socketId] = { ...info, nickname: connections.get(socketId).nickname || info.nickname };
     return true;
   }
 
-  return { setScope, updatePresence, selectedSocketId, receiveThumbnail, getThumbnails: () => previews };
+  return { setScope, notebookPaused, updatePresence, selectedSocketId, receiveThumbnail, getThumbnails: () => previews };
 }

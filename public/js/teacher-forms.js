@@ -1,5 +1,5 @@
-import { formApi } from "./form-api.js?v=forms-20260830&form-history=20260831&form-images=20260901&history-delete=20260904&auth-singleton=20260904&auth-load=20260905&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
-import { replaceMaterialIcons } from "./ui-icons.js?v=forms-20260830b&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
+import { formApi } from "./form-api.js?v=forms-20260830&form-history=20260831&form-images=20260901&history-delete=20260904&auth-singleton=20260904&auth-load=20260905&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&individual-boards=20261221&classroom-ui=20261221";
+import { replaceMaterialIcons } from "./ui-icons.js?v=forms-20260830b&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&classroom-ui=20261221";
 import {
   buildResponseTableModel,
   exportFormQuestionsXlsx,
@@ -195,6 +195,9 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
   let unsubscribeResponses = null;
   let responseRefreshTimer = null;
   let activeRunRefreshToken = 0;
+  let responseRequest = 0;
+  let lastAppliedResponse = 0;
+  let lastAppliedRoster = 0;
   let liveStudentNamesVisible = false;
   let presentedStudentNamesVisible = false;
   let liveResultView = "aggregate";
@@ -681,13 +684,22 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
   function subscribeToActiveResponses() {
     stopResponseSubscription();
     if (!activeRun) return;
+    const runId = activeRun.id;
+    const scheduleRefresh = () => {
+      if (activeRun?.id !== runId || responseRefreshTimer) return;
+      responseRefreshTimer = setTimeout(() => {
+        responseRefreshTimer = null;
+        void refreshResponses();
+      }, 120);
+    };
     unsubscribeResponses = formApi.subscribeToResponses(
-      activeRun.id,
-      () => {
-        clearTimeout(responseRefreshTimer);
-        responseRefreshTimer = setTimeout(() => void refreshResponses(), 120);
-      },
+      runId,
+      scheduleRefresh,
       (status, error) => {
+        if (activeRun?.id !== runId) return;
+        // Changes between the initial read and subscription (or during an
+        // outage) are not replayed by the channel.
+        if (status === "SUBSCRIBED") scheduleRefresh();
         if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
           console.warn("Form response subscription failed", error || status);
           setStatus("集計のリアルタイム接続を再確認しています。", true);
@@ -696,18 +708,64 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
     );
   }
 
-  async function refreshResponses() {
-    if (!activeRun) return;
+  // Live, presentation and Excel reads all share the same ordering.
+  async function refreshResponses({ includeRoster = false } = {}) {
+    if (!activeRun) return false;
     const runId = activeRun.id;
+    const classCode = getClassCode?.();
+    const request = ++responseRequest;
+    const isCurrent = () => activeRun?.id === runId && getClassCode?.() === classCode;
     try {
-      const responses = await formApi.getResponses(runId);
-      if (activeRun?.id !== runId) return;
-      activeResponses = responses;
+      const [responses, roster] = await Promise.all([
+        formApi.getResponses(runId),
+        includeRoster ? formApi.getRoster(classCode) : null,
+      ]);
+      if (!isCurrent()) return false;
+      if (roster && request > lastAppliedRoster) {
+        activeRoster = roster;
+        lastAppliedRoster = request;
+      }
+      if (request > lastAppliedResponse) {
+        activeResponses = responses;
+        lastAppliedResponse = request;
+      } else if (!roster) {
+        return true;
+      }
       renderLiveResults();
       setStatus("");
+      return true;
     } catch (error) {
+      if (!isCurrent() || request < lastAppliedResponse) return false;
       console.error("Failed to refresh form responses", error);
       setStatus("回答集計を更新できませんでした。", true);
+      return false;
+    }
+  }
+
+  async function exportResponses(button, showStudentNames, historyState = null) {
+    const run = historyState?.run || activeRun;
+    if (!run || button.disabled) return;
+    const classCode = getClassCode?.();
+    button.disabled = true;
+    try {
+      if (historyState) {
+        const [responses, roster] = await Promise.all([
+          formApi.getResponses(run.id),
+          formApi.getRoster(classCode),
+        ]);
+        if (historyResultState !== historyState || classCode !== getClassCode?.()) return;
+        Object.assign(historyState, { responses, roster });
+        renderHistoryResult();
+        exportFormResponsesXlsx({ run, responses, roster, showStudentNames });
+      } else {
+        if (!await refreshResponses({ includeRoster: true }) || activeRun?.id !== run.id) return;
+        exportFormResponsesXlsx({ run, responses: activeResponses, roster: activeRoster, showStudentNames });
+      }
+    } catch (error) {
+      console.error("Failed to export form responses", error);
+      setStatus("回答をExcelに出力できませんでした。もう一度お試しください。", true);
+    } finally {
+      button.disabled = false;
     }
   }
 
@@ -734,6 +792,10 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
     if (token !== activeRunRefreshToken) return;
     const changedRun = nextRun?.id !== activeRun?.id;
     if (changedRun) {
+      stopResponseSubscription();
+      activeResponses = [];
+      activeRoster = [];
+      resultsBackdrop?.classList.add("hidden");
       liveStudentNamesVisible = false;
       presentedStudentNamesVisible = false;
       liveResultView = "aggregate";
@@ -745,22 +807,16 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
     if (!activeRun) {
       stopResponseSubscription();
       activeResponses = [];
-      activeRoster = await formApi.getRoster(classCode);
+      activeRoster = [];
       liveStudentNamesVisible = false;
       presentedStudentNamesVisible = false;
       renderLiveResults();
       return;
     }
 
-    const [responses, roster] = await Promise.all([
-      formApi.getResponses(activeRun.id),
-      formApi.getRoster(classCode),
-    ]);
-    if (token !== activeRunRefreshToken) return;
-    activeResponses = responses;
-    activeRoster = roster;
-    renderLiveResults();
+    if (changedRun) renderLiveResults();
     if (changedRun || !unsubscribeResponses) subscribeToActiveResponses();
+    await refreshResponses({ includeRoster: true });
   }
 
   async function refreshForClass() {
@@ -772,6 +828,8 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
       setStatus(error?.message || "フォーム情報を読み込めませんでした。", true);
     }
   }
+
+  socket?.on("realtime-reconnected", () => void refreshForClass());
 
   function releaseEditorQuestionPreviews() {
     editorQuestions.forEach(releaseOwnedQuestionPreview);
@@ -843,10 +901,12 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
   }
 
   async function setEditorQuestionImage(question, file) {
+    const request = Symbol();
+    question.imageRequest = request;
     try {
       setEditorStatus("画像を確認しています…");
       const inspected = await inspectQuestionImage(file);
-      if (!editorQuestions.includes(question)) {
+      if (!editorQuestions.includes(question) || question.imageRequest !== request) {
         URL.revokeObjectURL(inspected.previewUrl);
         return;
       }
@@ -861,12 +921,16 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
       setEditorStatus("画像を追加しました。保存するとアップロードされます。");
       renderQuestionEditor();
     } catch (error) {
+      if (!editorQuestions.includes(question) || question.imageRequest !== request) return;
       setEditorStatus(error?.message || "画像を追加できませんでした。", true);
+    } finally {
+      if (question.imageRequest === request) delete question.imageRequest;
     }
   }
 
   function openEditor(template = null, { imported = false } = {}) {
     releaseEditorQuestionPreviews();
+    setEditorSaving(false);
     editorTemplateId = template?.id || null;
     editorHeading.textContent = template?.id
       ? "フォームを編集"
@@ -917,6 +981,13 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
     editorTemplateId = null;
     editorQuestions = [];
     editorOriginalImagePaths = [];
+  }
+
+  function setEditorSaving(saving) {
+    editorSaveBtn.disabled = saving;
+    editorTitle.disabled = saving;
+    questionEditorList.inert = saving;
+    addQuestionButtons.forEach((button) => { button.disabled = saving; });
   }
 
   function renderQuestionEditor() {
@@ -1051,6 +1122,7 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
     if (!title) throw new Error("フォーム名を入力してください。");
     if (!editorQuestions.length) throw new Error("問題を1問以上追加してください。");
     editorQuestions.forEach((question, index) => {
+      if (question.imageRequest) throw new Error("画像の確認が終わるまでお待ちください。");
       if (!question.prompt.trim()) throw new Error(`${index + 1}問目の問題文を入力してください。`);
       if (question.questionType !== "text") {
         if (question.options.length < 2) throw new Error(`${index + 1}問目には選択肢が2つ以上必要です。`);
@@ -1063,12 +1135,24 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
   }
 
   async function saveEditor() {
+    if (editorSaveBtn.disabled) return;
+    // Opening/closing the editor replaces the question list. A pending upload
+    // must never use the ID, questions or images of a later editor session.
+    const session = editorQuestions;
+    const save = {
+      id: editorTemplateId,
+      questions: session.map((question) => ({
+        ...question,
+        options: question.options.map((option) => ({ ...option })),
+      })),
+      editorOriginalImagePaths,
+    };
     const uploadedPaths = [];
     let saveAttempted = false;
     try {
       const title = validateEditor();
-      editorSaveBtn.disabled = true;
-      const imagesToUpload = editorQuestions.filter((question) => question.imageFile);
+      setEditorSaving(true);
+      const imagesToUpload = save.questions.filter((question) => question.imageFile);
       for (let index = 0; index < imagesToUpload.length; index += 1) {
         const question = imagesToUpload[index];
         setEditorStatus(`画像をアップロードしています…（${index + 1}/${imagesToUpload.length}）`);
@@ -1077,6 +1161,7 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
           height: question.imageHeight,
         });
         uploadedPaths.push(uploaded.imagePath);
+        if (editorQuestions !== session) throw new Error("フォームの編集を終了しました。");
         question.imagePath = uploaded.imagePath;
         question.imageMimeType = uploaded.imageMimeType;
         question.imageWidth = uploaded.imageWidth;
@@ -1084,25 +1169,27 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
       }
       setEditorStatus("保存中…");
       saveAttempted = true;
-      await formApi.saveTemplate({ id: editorTemplateId, title, questions: editorQuestions });
-      const retainedPaths = new Set(editorQuestions.map((question) => question.imagePath).filter(Boolean));
-      const supersededPaths = editorOriginalImagePaths.filter((path) => !retainedPaths.has(path));
+      await formApi.saveTemplate({ id: save.id, title, questions: save.questions });
+      const retainedPaths = new Set(save.questions.map((question) => question.imagePath).filter(Boolean));
+      const supersededPaths = save.editorOriginalImagePaths.filter((path) => !retainedPaths.has(path));
       if (supersededPaths.length) {
         void formApi.requestQuestionImageCleanup(supersededPaths, "form_template_update").catch((cleanupError) => {
           console.warn("Failed to queue replaced form images for cleanup", cleanupError);
         });
       }
-      closeEditor();
-      selectTab("templates");
+      const sameSession = editorQuestions === session;
+      if (sameSession) {
+        closeEditor();
+        selectTab("templates");
+      }
       try {
         await refreshTemplates();
-        setStatus("フォームを保存しました。");
+        if (sameSession) setStatus("フォームを保存しました。");
       } catch (refreshError) {
         console.error("Form template saved but list refresh failed", refreshError);
-        setStatus("フォームは保存されましたが、一覧を更新できませんでした。再読み込みしてください。", true);
+        if (sameSession) setStatus("フォームは保存されましたが、一覧を更新できませんでした。再読み込みしてください。", true);
       }
     } catch (error) {
-      console.error("Failed to save form template", error);
       if (uploadedPaths.length) {
         try {
           if (saveAttempted) {
@@ -1113,17 +1200,14 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
         } catch (cleanupError) {
           console.warn("Failed to clean up unsaved form images", cleanupError);
         }
-        if (!saveAttempted) {
-          editorQuestions.forEach((question) => {
-            if (uploadedPaths.includes(question.imagePath)) question.imagePath = "";
-          });
-        }
       }
+      if (editorQuestions !== session) return;
+      console.error("Failed to save form template", error);
       setEditorStatus(saveAttempted
         ? "保存結果を確認できませんでした。画像は保持しています。再読み込みして確認してください。"
         : error?.message || "フォームを保存できませんでした。", true);
     } finally {
-      editorSaveBtn.disabled = false;
+      if (editorQuestions === session) setEditorSaving(false);
     }
   }
 
@@ -1311,7 +1395,7 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
     exportExcel.className = "form-compact-action";
     exportExcel.textContent = "Excel出力";
     exportExcel.addEventListener("click", () => {
-      exportFormResponsesXlsx({ run, responses, roster, showStudentNames: studentNamesVisible });
+      void exportResponses(exportExcel, studentNamesVisible, historyResultState);
     });
     const toggle = createStudentNamesToggle(studentNamesVisible, () => {
       historyResultState.studentNamesVisible = !historyResultState.studentNamesVisible;
@@ -1358,13 +1442,7 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
     renderLiveResults();
   });
   liveExportBtn?.addEventListener("click", () => {
-    if (!activeRun) return;
-    exportFormResponsesXlsx({
-      run: activeRun,
-      responses: activeResponses,
-      roster: activeRoster,
-      showStudentNames: liveStudentNamesVisible,
-    });
+    void exportResponses(liveExportBtn, liveStudentNamesVisible);
   });
   presentedStudentNamesToggle?.addEventListener("click", () => {
     presentedStudentNamesVisible = !presentedStudentNamesVisible;
@@ -1379,13 +1457,7 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
     renderPresentedResults();
   });
   presentedExportBtn?.addEventListener("click", () => {
-    if (!activeRun) return;
-    exportFormResponsesXlsx({
-      run: activeRun,
-      responses: activeResponses,
-      roster: activeRoster,
-      showStudentNames: presentedStudentNamesVisible,
-    });
+    void exportResponses(presentedExportBtn, presentedStudentNamesVisible);
   });
   presentResultsBtn?.addEventListener("click", () => {
     if (!activeRun) return;
@@ -1455,6 +1527,7 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
     if (!question) return;
     const imageAction = event.target.closest("[data-image-action]")?.dataset.imageAction;
     if (imageAction === "remove") {
+      delete question.imageRequest;
       releaseOwnedQuestionPreview(question);
       question.imagePath = "";
       question.imageMimeType = "";

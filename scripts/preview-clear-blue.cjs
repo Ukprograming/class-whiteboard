@@ -17,27 +17,27 @@ export const authApi = {
 export const getStudentLoginHints=()=>[];
 export const boardApi={enabled:true,hydrateDraftAssets:async boardData=>({boardData,failedAssetPaths:[]}),
  listFolders:async()=>({ok:true,folders:[{id:'demo-folder',name:'理科の授業'}]}),
- listBoards:async()=>({ok:true,files:[]}),getActiveSharedBoard:async()=>null,
+ listBoards:async()=>({ok:true,files:[]}),
  saveBoard:async payload=>({ok:true,fileId:'demo-board',fileName:payload.fileName,assetReferences:[]})};
 export const managementApi={listClasses:async()=>[{id:'33333333-3333-4333-8333-333333333333',class_code:'DEMO',name:'2年1組'}],
  listStudents:async()=>[]};
 export const assignmentApi={listTeacherAssignments:async()=>[],listPendingStudentAssignments:async()=>({assignments:[]})};
-export function createRealtimeBridge(){const handlers=new Map();return {connected:true,
+export function createRealtimeBridge(){const handlers=new Map();let lessonImage;return {connected:true,
  on(name,fn){handlers.set(name,fn);},
  async emit(name,payload){
   if(name==='teacher-start-class')setTimeout(()=>handlers.get('teacher-class-started')?.(payload),0);
   if(name==='start-monitoring')setTimeout(()=>{
    const canvas=document.getElementById('whiteboard');
    const index=Number(payload.studentSocketId.split('-').pop());
-   handlers.get('student-screen-update')?.({...payload,nickname:'プレビュー生徒',
-    mode:['whiteboard','notebook','screen'][index%3],dataUrl:canvas.toDataURL(),
+   handlers.get('student-screen-update')?.({...payload,nickname:'生徒'+String(index+1).padStart(2,'0'),viewport:{width:canvas.clientWidth,height:canvas.clientHeight,scale:1,offsetX:0,offsetY:0},
+    mode:['whiteboard','notebook','screen'][index%3],dataUrl:lessonImage,
     boardData:canvas.whiteboardInstance.exportBoardData(),boardRevision:1});
   },80);
   if(name==='joinAsTeacher')setTimeout(()=>{
    const students=Array.from({length:6},(_,i)=>({socketId:'demo-'+i,nickname:'生徒'+String(i+1).padStart(2,'0'),mode:['whiteboard','notebook','screen'][i%3]}));
    handlers.get('student-list-update')?.(students);
-   const dataUrl=document.getElementById('whiteboard').toDataURL();
-   students.forEach(s=>handlers.get('student-thumbnail')?.({...s,dataUrl,viewport:{scale:1,offsetX:0,offsetY:0}}));
+   const dataUrl=lessonImage=document.getElementById('whiteboard').toDataURL();
+   students.forEach(s=>handlers.get('student-thumbnail')?.({...s,dataUrl,viewport:{width:innerWidth,height:innerHeight,scale:1,offsetX:0,offsetY:0}}));
   },800);
   return true;
  }}};
@@ -85,7 +85,7 @@ const server = http.createServer((req, res) => {
   }
   const file = path.resolve(root, '.' + (url.pathname === '/' ? '/teacher.html' : decodeURIComponent(url.pathname)));
   if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404); return res.end(); }
-  res.setHeader('Content-Type', file.endsWith('.html') ? 'text/html; charset=utf-8' : /\.m?js$/.test(file) ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.png') ? 'image/png' : 'application/octet-stream');
+  res.setHeader('Content-Type', file.endsWith('.html') ? 'text/html; charset=utf-8' : /\.m?js$/.test(file) ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.png') ? 'image/png' : file.endsWith('.svg') ? 'image/svg+xml' : 'application/octet-stream');
   if (file.endsWith('.html')) {
     let html = fs.readFileSync(file,'utf8');
     html = html.replace('</head>', '<script>'+demo+'</script></head>');
@@ -93,4 +93,5 @@ const server = http.createServer((req, res) => {
   }
   fs.createReadStream(file).pipe(res);
 });
-server.listen(4317,'127.0.0.1',()=>console.log('Mock-data UI preview: http://127.0.0.1:4317/teacher.html?lesson=1'));
+module.exports = server;
+if (require.main === module) server.listen(4317,'127.0.0.1',()=>console.log('Mock-data UI preview: http://127.0.0.1:4317/teacher.html?lesson=1'));

@@ -1,6 +1,6 @@
 // Progressive presentation controls; the existing inputs and change handlers
 // remain the source of truth, including custom colors and all original values.
-import { replaceMaterialIcons } from './ui-icons.js?v=clear-blue-20260917';
+import { replaceMaterialIcons } from './ui-icons.js?v=clear-blue-20261221';
 (() => {
   const COLORS = [
     ['#111827', '黒'], ['#ef4444', '赤'], ['#f97316', 'オレンジ'], ['#facc15', '黄'],
@@ -116,7 +116,7 @@ import { replaceMaterialIcons } from './ui-icons.js?v=clear-blue-20260917';
       button.setAttribute('aria-pressed', String(button.classList.contains('active')));
       if (!button.hasAttribute('aria-label') && button.title) button.setAttribute('aria-label', button.title);
     });
-    const labels = { clearBtn: '全消去', lockBtn: 'ロック', zoomOutBtn: '縮小', zoomInBtn: '拡大' };
+    const labels = { zoomOutBtn: '縮小', zoomInBtn: '拡大' };
     for (const [id, label] of Object.entries(labels)) {
       const button = document.getElementById(id);
       if (button && !button.hasAttribute('aria-label')) button.setAttribute('aria-label', label);

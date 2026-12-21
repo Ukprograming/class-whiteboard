@@ -711,8 +711,8 @@ export class Whiteboard {
     return captures;
   }
 
-  // ★ 外部からのアクション適用（共同編集用）
-  applyAction(action) {
+  // 閲覧用の複製と区別し、生徒の原本に受け取った添削だけを未保存にする。
+  applyAction(action, { markDirty = false } = {}) {
     if (!action) return;
     this.redoHistory = [];
     this._notifyHistoryChange();
@@ -737,6 +737,7 @@ export class Whiteboard {
       this.selectPage(action.pageId, { emit: false, markDirty: false });
     }
 
+    let changed = false;
     if (action.type === "stroke") {
       // ストローク追加
       if (action.stroke) {
@@ -752,7 +753,7 @@ export class Whiteboard {
         const existingIndex = this.strokes.findIndex(item => item.id === stroke.id);
         if (existingIndex >= 0) this.strokes[existingIndex] = stroke;
         else this.strokes.push(stroke);
-        this.render();
+        changed = true;
       }
 
     } else if (action.type === "object") {
@@ -771,7 +772,7 @@ export class Whiteboard {
         }
         if (obj.kind === "timer" && obj.timerAlarmActive) this._showTimerAlarm(obj);
         if (obj.kind === "timer") this._ensureTimerTicker();
-        this.render();
+        changed = true;
       }
 
     } else if (action.type === "modify") {
@@ -808,23 +809,29 @@ export class Whiteboard {
             }
           }
           if (obj.kind === "timer") this._ensureTimerTicker();
-          this.render();
+          changed = true;
         }
       }
 
     } else if (action.type === "delete") {
       // オブジェクト削除
       if (action.objectId != null) {
+        const count = this.objects.length;
         this.objects = this.objects.filter(o => o.id !== action.objectId);
-        this.render();
+        changed = this.objects.length !== count;
       }
 
       // ★ 追加：教員モードの消しゴムで消したストロークを同期
     } else if (action.type === "delete-stroke") {
       if (action.strokeId != null) {
+        const count = this.strokes.length;
         this.strokes = this.strokes.filter(st => st.id !== action.strokeId);
-        this.render();
+        changed = this.strokes.length !== count;
       }
+    }
+    if (changed) {
+      if (markDirty) this._markDirty();
+      this.render();
     }
   }
 
@@ -2395,31 +2402,12 @@ export class Whiteboard {
 
     if (all.length <= 1) return;
 
-    if (this.canUngroupSelection()) {
-      all.forEach(item => {
-        item.groupId = null;
-      });
-
-      this.selectedObj =
-        objs.find(o => o.kind === "text" || o.kind === "link") ||
-        objs[0] ||
-        null;
-      this.selectedStroke = strokes[0] || null;
-
-      this._fireSelectionChange();
-      this.render();
-      return;
-    }
-
-    const groupId =
-      Date.now().toString(36) + Math.random().toString(36).slice(2);
-
-    objs.forEach(o => {
-      o.groupId = groupId;
-    });
-    strokes.forEach(s => {
-      s.groupId = groupId;
-    });
+    const groupId = this.canUngroupSelection()
+      ? null
+      : Date.now().toString(36) + Math.random().toString(36).slice(2);
+    all.forEach(item => { item.groupId = groupId; });
+    this._markDirty();
+    this.onAction?.({ type: "refresh" });
 
     this.selectedObj =
       objs.find(o => o.kind === "text" || o.kind === "link") ||
@@ -3394,6 +3382,7 @@ export class Whiteboard {
     this.scale = data.scale != null ? data.scale : 1;
     this.offsetX = data.offsetX != null ? data.offsetX : 0;
     this.offsetY = data.offsetY != null ? data.offsetY : 0;
+    this.onZoomChange?.();
     this.nextObjectId = data.nextObjectId != null ? data.nextObjectId : 1;
 
     const hydrated = this._hydrateBoardData(data);
@@ -3864,11 +3853,31 @@ export class Whiteboard {
     return true;
   }
 
+  fitContent({ left = 16, top = 16, right = 16, bottom = 16 } = {}) {
+    const area = this.canvas.getBoundingClientRect();
+    const width = area.width - left - right, height = area.height - top - bottom;
+    if (width <= 0 || height <= 0) return false;
+    const objects = this.bgCanvas.width && this.bgCanvas.height
+      ? [...this.objects, { x: 0, y: 0, width: this.bgCanvas.width, height: this.bgCanvas.height }]
+      : this.objects;
+    const box = this.contentBounds(objects, this.strokes, true);
+    this.scale = box ? Math.max(.2, Math.min(1, width / box.width, height / box.height)) : 1;
+    this.offsetX = box ? left + width / 2 - (box.x + box.width / 2) * this.scale : 0;
+    this.offsetY = box ? top + height / 2 - (box.y + box.height / 2) * this.scale : 0;
+    this.render();
+    this.onZoomChange?.();
+    return true;
+  }
+
   _getMultiSelectionBounds() {
     const objects = (this.multiSelectedObjects || []).filter(obj => !obj.locked);
     const strokes = (this.multiSelectedStrokes || []).filter(stroke => !stroke.locked);
     if (objects.length + strokes.length < 2) return null;
+    return this.contentBounds(objects, strokes);
+  }
 
+  // Locked items are still relevant to positioning controls and fitting the page.
+  contentBounds(objects = this.objects, strokes = this.strokes, rotated = false) {
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
@@ -3876,6 +3885,15 @@ export class Whiteboard {
 
     objects.forEach(obj => {
       const bounds = this._normalizeRect(obj);
+      if (rotated && obj.rotation) {
+        const cos = Math.abs(Math.cos(obj.rotation)), sin = Math.abs(Math.sin(obj.rotation));
+        const w = bounds.width * cos + bounds.height * sin;
+        const h = bounds.height * cos + bounds.width * sin;
+        bounds.x += (bounds.width - w) / 2;
+        bounds.y += (bounds.height - h) / 2;
+        bounds.width = w;
+        bounds.height = h;
+      }
       minX = Math.min(minX, bounds.x);
       minY = Math.min(minY, bounds.y);
       maxX = Math.max(maxX, bounds.x + bounds.width);
@@ -4162,7 +4180,10 @@ export class Whiteboard {
     ta.style.whiteSpace = "pre-wrap";
     ta.style.overflow = "hidden";
 
-    container.style.position = container.style.position || "relative";
+    // Keep absolutely positioned board containers constrained by their insets.
+    if (window.getComputedStyle(container).position === "static") {
+      container.style.position = "relative";
+    }
     container.appendChild(ta);
     const countLabel = document.createElement("span");
     countLabel.className = "text-editor-count";
@@ -6577,6 +6598,7 @@ export class Whiteboard {
     this._syncYouTubePlayerOverlay();
     this._syncVideoPlayerOverlay();
     this.laserTrail?.render();
+    this.onViewRender?.();
   }
 
   _renderStrokes(ctx, strokes) {

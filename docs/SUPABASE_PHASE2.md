@@ -13,14 +13,10 @@ server.
 - Existing chat, thumbnails, high-resolution requests, screen monitoring,
   notebook-image updates, and whiteboard action events are routed through the
   same `socket.emit` / `socket.on` names the UI already uses.
-- Teachers can start/stop a class-wide shared board from the file menu.
-- Shared-board edits are sent as action events, while initial loads and refresh
-  operations are sent as snapshots.
-- Shared-board snapshots are periodically saved to Supabase Storage and tracked
-  in `shared_boards`.
-- Shared-board events use:
-  - `shared-board-action`
-  - `shared-board-snapshot`
+- Each student edits a separate board. Teachers can annotate the selected
+  student's board. The app no longer joins a peer editing channel or loads
+  class-wide editing sessions. Existing records are preserved. The `shared/`
+  Storage prefix remains in use for immutable lesson and assignment copies.
 - Class Realtime channels are private by default and split by trust boundary.
 
 ## Channel Model
@@ -31,7 +27,6 @@ authorization boundary; the role declared in a client payload is not trusted.
 ```text
 class:{CLASS_CODE}:presence
 class:{CLASS_CODE}:announcements
-class:{CLASS_CODE}:shared
 class:{CLASS_CODE}:teacher-inbox
 class:{CLASS_CODE}:student:{STUDENT_RECORD_UUID}
 ```
@@ -46,9 +41,9 @@ class:2A-MATH:student:123e4567-e89b-12d3-a456-426614174000
 ```
 
 Teachers alone can write announcements. Only the class teacher can read the
-teacher inbox. A per-student inbox can be read only by that active student and
-written only by the class teacher. Presence and shared-board channels remain
-available to active members of the class.
+teacher inbox. Each active student exchanges board updates and feedback with
+the class teacher on a private per-student channel. Presence is available to
+active members of the class.
 
 Presence metadata is intentionally small:
 
@@ -104,15 +99,8 @@ against a test Supabase project. Do not use public channels for real classes.
 ## Traffic Notes
 
 - Presence and chat are lightweight.
-- Whiteboard collaboration sends actions, not full files, for normal edits.
+- Teachers and individual students exchange actions during monitoring.
 - Monitoring mode can still send image data URLs. Use it only while the teacher
   is actively checking student screens.
 - Board save/load remains snapshot-based through Supabase Storage, so normal
   file management does not create Realtime traffic.
-
-## Remaining Phase 2 Work
-
-- Add a clearer in-app shared-board status indicator for students.
-- Add a durable operation log if edits must survive long offline periods; the
-  current reconnect path reloads the latest snapshot and requests a resync.
-- Add an optional manual "reload latest shared snapshot" command.

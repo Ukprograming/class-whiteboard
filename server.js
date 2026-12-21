@@ -424,7 +424,7 @@ io.on("connection", (socket) => {
   });
 
   // === 生徒のモード変更（ホワイトボード / 画面共有 / ノート提出 など） ===
-  socket.on("student-mode-change", ({ classCode, mode }) => {
+  socket.on("student-mode-change", ({ classCode, mode, notebookSharing }) => {
     const code = classCode || joinedClassCode;
     if (!code || !mode || !isStudentForClass(code)) return;
 
@@ -433,6 +433,7 @@ io.on("connection", (socket) => {
 
     // サーバー側の状態を更新
     cls.students[socket.id].mode = mode;
+    cls.students[socket.id].notebookSharing = notebookSharing;
     console.log(
       `[mode] student-mode-change class=${code}, student=${socket.id}, mode=${mode}`
     );
@@ -980,6 +981,7 @@ function getStudentList(classCode) {
     nickname: info.nickname,
     // ★ mode を先生側にも渡す（なければ "whiteboard"）
     mode: info.mode || "whiteboard",
+    notebookSharing: info.notebookSharing,
   }));
 }
 

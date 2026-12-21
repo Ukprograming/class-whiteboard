@@ -2,11 +2,11 @@
 // ホワイトボードの共通 UI 初期化（ツールボタン・PDF読み込み・ズーム・サイドバー折りたたみなど）
 
 import { recordDiagnostic } from "./diagnostics.mjs?v=monitor-recovery-20260929";
-import { Whiteboard } from "./whiteboard.js?v=tool-settings-20260818c&draw-style=20260824&modal-highlighter-width=20260824&asset-lifecycle=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&youtube=20260831b&multi-select=20260901b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&laser=20260922&shape-recognition=20260924c&stamp-refresh=20260924&monitor-recovery=20260929";
+import { Whiteboard } from "./whiteboard.js?v=tool-settings-20260818c&draw-style=20260824&modal-highlighter-width=20260824&asset-lifecycle=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&youtube=20260831b&multi-select=20260901b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&laser=20260922&shape-recognition=20260924c&stamp-refresh=20260924&monitor-recovery=20260929&individual-boards=20261221&classroom-ui=20261221";
 import { calculateCameraStageSize } from "./camera-utils.mjs?v=camera-frame-20260902b&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
 import { installUploadStatus } from "./upload-status.mjs?v=media-upload-20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
 import { renderStampPalette } from "./stamps.js?v=png-reaction-stamps-20260824&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&stamp-refresh=20260924";
-import { replaceMaterialIcons } from "./ui-icons.js?v=timer-tool-20260826&forms=20260830b&camera-tool=20260902b&media-file=20260904&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&redo-login=20260917&clear-blue=20260917&laser=20260922";
+import { replaceMaterialIcons } from "./ui-icons.js?v=timer-tool-20260826&forms=20260830b&camera-tool=20260902b&media-file=20260904&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&redo-login=20260917&clear-blue=20260917&laser=20260922&classroom-ui=20261221";
 
 export function initBoardUI() {
   replaceMaterialIcons();
@@ -28,6 +28,21 @@ export function initBoardUI() {
   const pageAddBtn = document.getElementById("pageAddBtn");
   const pageRenameBtn = document.getElementById("pageRenameBtn");
   const pageDeleteBtn = document.getElementById("pageDeleteBtn");
+  const pageMenu = document.getElementById("pageMenuBtn");
+  const pageBar = document.getElementById("pageToolbar");
+  function setPageMenu(open) {
+    pageMenu?.setAttribute("aria-expanded", String(open));
+  }
+  pageMenu?.addEventListener("click", () => setPageMenu(pageMenu.getAttribute("aria-expanded") !== "true"));
+  document.addEventListener("pointerdown", event => {
+    if (!pageBar?.contains(event.target) && !pageMenu?.contains(event.target)) setPageMenu(false);
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && pageMenu?.getAttribute("aria-expanded") === "true") {
+      setPageMenu(false);
+      pageMenu.focus();
+    }
+  });
   const compactPageNav = document.createElement("nav");
   compactPageNav.className = "compact-page-nav";
   compactPageNav.setAttribute("aria-label", "ホワイトボードのページ切り替え");
@@ -51,7 +66,10 @@ export function initBoardUI() {
   pageTabsEl?.closest(".floating-topbar")?.prepend(compactPageNav);
   replaceMaterialIcons();
 
+  let pagesToFit = new WeakSet();
   function renderPageTabs({ pages = wb.getPages(), activePageId = wb.activePageId } = {}) {
+    const active = wb.pages.find(page => page.id === activePageId);
+    if (pagesToFit.delete(active)) fitVisiblePage();
     const activeIndex = pages.findIndex(page => page.id === activePageId);
     pageNavButtons[0].disabled = activeIndex <= 0;
     pageNavButtons[1].disabled = activeIndex < 0 || activeIndex >= pages.length - 1;
@@ -66,9 +84,13 @@ export function initBoardUI() {
       button.setAttribute("role", "tab");
       button.setAttribute("aria-selected", page.id === activePageId ? "true" : "false");
       button.classList.toggle("active", page.id === activePageId);
-      button.addEventListener("click", () => wb.selectPage(page.id));
+      button.addEventListener("click", () => {
+        wb.selectPage(page.id);
+        setPageMenu(false);
+      });
       pageTabsEl.appendChild(button);
     });
+    pageTabsEl.querySelector(".active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
     if (pageDeleteBtn) pageDeleteBtn.disabled = pages.length <= 1;
   }
 
@@ -115,7 +137,6 @@ export function initBoardUI() {
     if (redoBtn) redoBtn.disabled = !canRedo;
   };
   wb._notifyHistoryChange();
-  const clearBtn = document.getElementById("clearBtn");
   const zoomInBtn = document.getElementById("zoomInBtn");
   const zoomOutBtn = document.getElementById("zoomOutBtn");
   const backgroundStyleControl = document.getElementById("backgroundStyleControl");
@@ -731,14 +752,24 @@ export function initBoardUI() {
   };
 
   function updateGridToggle() {
-    backgroundStyleControl?.querySelectorAll("[data-background-style]").forEach(button => {
-      button.setAttribute("aria-pressed", String(button.dataset.backgroundStyle === wb.backgroundStyle));
+    if (backgroundStyleControl) backgroundStyleControl.value = wb.backgroundStyle;
+  }
+  backgroundStyleControl?.addEventListener("change", () => wb.setBackgroundStyle(backgroundStyleControl.value));
+  function fitVisiblePage() {
+    const rail = document.getElementById("wbSidebar");
+    const hidden = document.body.classList.contains("chrome-hidden");
+    wb.fitContent({
+      left: rail?.classList.contains("collapsed") ? 16 : 90,
+      top: hidden ? 16 : 80,
+      bottom: hidden ? 16 : 78
     });
   }
-
-  backgroundStyleControl?.querySelectorAll("[data-background-style]").forEach(button => {
-    button.addEventListener("click", () => wb.setBackgroundStyle(button.dataset.backgroundStyle));
-  });
+  zoomLevelEl?.addEventListener("click", fitVisiblePage);
+  // Only newly opened material opts in. Drafts and live updates keep their own view.
+  wb.fitNewMaterial = () => {
+    pagesToFit = new WeakSet(wb.pages);
+    if (pagesToFit.delete(wb.pages.find(page => page.id === wb.activePageId))) fitVisiblePage();
+  };
   wb.onBackgroundStyleChange = updateGridToggle;
   updateGridToggle();
 
@@ -949,24 +980,53 @@ export function initBoardUI() {
   hideShapePalette();
 
   // ========= 選択状態に応じたボタン UI 更新 =========
-  function updateSelectionButtonsUI() {
-    // --- グループボタン：選択が2つ以上あるときだけ有効 ---
-    if (groupBtn) {
-      const objCount = Array.isArray(wb.multiSelectedObjects)
-        ? wb.multiSelectedObjects.length
-        : 0;
-      const strokeCount = Array.isArray(wb.multiSelectedStrokes)
-        ? wb.multiSelectedStrokes.length
-        : 0;
-      const selCount = objCount + strokeCount;
-
-      const canGroup = selCount >= 2;
-      groupBtn.disabled = !canGroup;
-      groupBtn.classList.toggle("disabled", !canGroup);
-      groupBtn.classList.toggle("primary", canGroup);
-      groupBtn.classList.toggle("active", canGroup);
+  const selectionActions = document.getElementById("selectionActions");
+  function positionSelectionActions() {
+    if (!selectionActions) return;
+    const objects = wb.multiSelectedObjects || [], strokes = wb.multiSelectedStrokes || [];
+    const count = objects.length + strokes.length;
+    const bounds = count && wb.tool === "select" && !wb.editingObj && !wb.isBoxSelecting
+      ? wb.contentBounds(objects, strokes, true) : null;
+    if (!bounds) {
+      selectionActions.hidden = true;
+      return;
     }
-
+    const start = wb._worldToScreen(bounds.x, bounds.y);
+    const end = wb._worldToScreen(bounds.x + bounds.width, bounds.y + bounds.height);
+    const width = canvas.clientWidth, height = canvas.clientHeight;
+    selectionActions.hidden = end.x < 0 || end.y < 0 || start.x > width || start.y > height;
+    if (selectionActions.hidden) return;
+    const unlock = objects.some(o => o.locked) || strokes.some(o => o.locked);
+    const ungroup = wb.canUngroupSelection();
+    groupBtn.hidden = count < 2;
+    for (const [button, alternate, label] of [
+      [groupBtn, ungroup, ungroup ? "グループ解除" : "グループ化"],
+      [lockBtn, unlock, unlock ? "ロック解除" : "ロック"]
+    ]) {
+      if (button.title === label) continue;
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      button.classList.toggle("alternate", alternate);
+    }
+    // Leave the rotation handle at the top centre and corner handles usable.
+    const w = selectionActions.offsetWidth, h = selectionActions.offsetHeight;
+    const left = document.body.classList.contains("sidebar-tools-collapsed") ? 6 : 84;
+    const top = document.body.classList.contains("chrome-hidden") ? 6 : 74;
+    const cx = (start.x + end.x) / 2;
+    let x = Math.max(cx + 18, end.x - w), y = start.y - h - 14;
+    if (x + w > width - 6) x = cx - w - 18;
+    if (y < top) {
+      x = end.x + w + 22 <= width ? end.x + 16 : start.x - w - 16;
+      y = start.y + 8;
+    }
+    x = Math.min(width - w - 6, Math.max(left, x));
+    y = Math.min(height - h - 72, Math.max(top, y));
+    selectionActions.style.transform = "translate(" + Math.round(x) + "px," + Math.round(y) + "px)";
+  }
+  wb.onViewRender = positionSelectionActions;
+  document.getElementById("chromeToggle")?.addEventListener("click", positionSelectionActions);
+  function updateSelectionButtonsUI() {
+    positionSelectionActions();
     // --- 削除ボタン（選択がないときは無効化） ---
     if (deleteBtn) {
       const hasSel =
@@ -2234,14 +2294,6 @@ export function initBoardUI() {
     });
   }
 
-  if (clearBtn) {
-    clearBtn.addEventListener("click", () => {
-      if (confirm("ホワイトボードをすべて消去しますか？")) {
-        wb.clearAll();
-      }
-    });
-  }
-
   // ========= ズーム（10%刻み + Whiteboard 実倍率同期） =========
   if (zoomInBtn) {
     zoomInBtn.addEventListener("click", () => {
@@ -2649,13 +2701,18 @@ export function initBoardUI() {
   if (sidebarToggle && sidebar) {
     sidebarToggle.addEventListener("click", () => {
       sidebar.classList.toggle("collapsed");
+      sidebarToggle.setAttribute("aria-expanded", String(!sidebar.classList.contains("collapsed")));
       document.body.classList.toggle("sidebar-tools-collapsed", sidebar.classList.contains("collapsed"));
 
       // サイドバーが閉じたときにコンテキストメニューも隠す
       if (sidebar.classList.contains("collapsed") && contextMenu) {
-        penSettingsOpenTool = null;
+        settingsOpenTool = null;
+        toolButtons.forEach(btn => {
+          if (btn.hasAttribute("aria-expanded")) btn.setAttribute("aria-expanded", "false");
+        });
         contextMenu.classList.add("hidden");
       }
+      positionSelectionActions();
     });
   }
 

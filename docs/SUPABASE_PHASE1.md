@@ -131,7 +131,4 @@ Phase 2 adds a Supabase Realtime bridge for the existing class-session events:
 - chat
 - screen/board monitoring
 - notebook-image updates
-- shared-board publishing, action sync, and periodic snapshots
-
-The remaining Phase 2 polish items are reconnect recovery and clearer
-shared-board status controls.
+- individual teacher feedback on student boards

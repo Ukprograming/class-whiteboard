@@ -2,7 +2,7 @@ import { recordDiagnostic } from "./diagnostics.mjs?v=monitor-recovery-20260929"
 import { notebookImageSize, encodeNotebookImage, openNotebookCamera } from "./notebook-image.mjs?v=20261023-camera4k";
 // public/js/student.js
 import { createThumbnailSender } from "./thumbnail-sender.mjs?v=thumbnail-idle-20260916";
-import { initBoardUI } from "./board-ui.js?v=tool-settings-20260818c&draw-style=20260824&highlighter-settings=20260824&png-stamps=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&forms=20260830b&youtube=20260831b&camera-tool=20260902b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&insert-auto-select=20260905&zoom-step=20260909&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911b&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&independent-controls=20260918&laser=20260922&compact-pages=20260923&shape-recognition=20260924c&stamp-refresh=20260924&monitor-recovery=20260929&camera-layout=20260930";
+import { initBoardUI } from "./board-ui.js?v=tool-settings-20260818c&draw-style=20260824&highlighter-settings=20260824&png-stamps=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&forms=20260830b&youtube=20260831b&camera-tool=20260902b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&insert-auto-select=20260905&zoom-step=20260909&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911b&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&independent-controls=20260918&laser=20260922&compact-pages=20260923&shape-recognition=20260924c&stamp-refresh=20260924&monitor-recovery=20260929&camera-layout=20260930&individual-boards=20261221&classroom-ui=20261221";
 import {
   assignmentApi,
   authApi,
@@ -10,10 +10,10 @@ import {
   createRealtimeBridge,
   getStudentLoginHints,
   supabaseEnabled,
-} from "./supabase-api.js?v=monitor-sync-20260819&realtime-scale=20260902&realtime-duplex=20260824&session-recovery=20260824&student-delete=20260826&forms=20260830&assignments=20260831&history-delete=20260904&auth-singleton=20260904&mode-presence=20260905&auth-load=20260905&media-background=20260910&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&management-delete=20260928&monitor-recovery=20260929&notebook-modal=20261023";
+} from "./supabase-api.js?v=monitor-sync-20260819&realtime-scale=20260902&realtime-duplex=20260824&session-recovery=20260824&student-delete=20260826&forms=20260830&assignments=20260831&history-delete=20260904&auth-singleton=20260904&mode-presence=20260905&auth-load=20260905&media-background=20260910&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&management-delete=20260928&monitor-recovery=20260929&notebook-modal=20261023&individual-boards=20261221&classroom-ui=20261221";
 import { jitteredInterval } from "./realtime-load-control.js?v=realtime-scale-20260824&burst-control=20260905&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
-import { initStudentForms } from "./student-forms.js?v=forms-20260830&form-history=20260831&form-images=20260901&history-delete=20260904&auth-singleton=20260904&auth-load=20260905&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
-import { replaceMaterialIcons } from "./ui-icons.js?v=forms-20260830b&assignments=20260831&camera-tool=20260902b&media-file=20260904&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&redo-login=20260917&clear-blue=20260917";
+import { initStudentForms } from "./student-forms.js?v=forms-20260830&form-history=20260831&form-images=20260901&history-delete=20260904&auth-singleton=20260904&auth-load=20260905&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&individual-boards=20261221&classroom-ui=20261221";
+import { replaceMaterialIcons } from "./ui-icons.js?v=forms-20260830b&assignments=20260831&camera-tool=20260902b&media-file=20260904&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&redo-login=20260917&clear-blue=20260917&classroom-ui=20261221";
 import { chooseNewestStudentDraft } from "./student-draft-utils.mjs?v=draft-recovery-20260912&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
 
 // 共通ホワイトボード UI 初期化
@@ -150,12 +150,11 @@ const studentCanvas =
 // ========= 状態 =========
 let currentClassCode = null;
 let nickname = null;
-let sharedBoardSession = null;
-let applyingSharedBoardRemote = false;
 let pendingStudentAssignments = [];
 let studentAssignmentPanelOpen = false;
 let unsubscribeStudentAssignments = null;
 let assignmentRefreshInFlight = false;
+let assignmentRefreshPending = false;
 const studentForms = initStudentForms({
   socket,
   getClassCode: () => currentClassCode,
@@ -279,13 +278,18 @@ function renderPendingStudentAssignments() {
 }
 
 async function refreshPendingStudentAssignments() {
-  if (!supabaseEnabled || !currentClassCode || !nickname || assignmentRefreshInFlight) return;
+  if (!supabaseEnabled || !currentClassCode || !nickname) return;
+  if (assignmentRefreshInFlight) {
+    assignmentRefreshPending = true;
+    return;
+  }
   assignmentRefreshInFlight = true;
   try {
     const result = await assignmentApi.listPendingStudentAssignments({
       classCode: currentClassCode,
       nickname,
     });
+    if (assignmentRefreshPending) return;
     pendingStudentAssignments = result.assignments || [];
     const count = pendingStudentAssignments.length;
     if (studentAssignmentCount) studentAssignmentCount.textContent = count > 99 ? "99+" : String(count);
@@ -311,12 +315,19 @@ async function refreshPendingStudentAssignments() {
     }
   } finally {
     assignmentRefreshInFlight = false;
+    // 取得中に届いた変更通知はまとめて一度だけ再取得する。
+    if (assignmentRefreshPending) {
+      assignmentRefreshPending = false;
+      void refreshPendingStudentAssignments();
+    }
   }
 }
 
 async function openPendingStudentAssignment(assignment) {
   const canContinue = await confirmStudentBoardChange();
   if (!canContinue) return;
+  const request = ++studentBoardLoadRequest;
+  const revision = whiteboard.getRevision();
   if (studentAssignmentStatus) studentAssignmentStatus.textContent = "課題を開いています…";
   try {
     const result = await boardApi.loadBoard({
@@ -327,24 +338,18 @@ async function openPendingStudentAssignment(assignment) {
       folderPath: assignment.folderPath || "",
       fileId: assignment.boardFileId,
     });
-    sharedBoardSession = null;
-    applyingSharedBoardRemote = true;
-    try {
-      whiteboard.importBoardData(result.boardData);
-    } finally {
-      applyingSharedBoardRemote = false;
+    if (request !== studentBoardLoadRequest) return;
+    if (revision !== whiteboard.getRevision()) {
+      throw new Error("読み込み中にボードが変更されました。もう一度開いてください。");
     }
-    whiteboard.markSaved?.();
-    currentBoardFileId = result.fileId || assignment.boardFileId;
-    currentBoardFileName = String(result.fileName || assignment.title).replace(/\.json$/i, "");
-    lastUsedFolderPath = assignment.folderPath || "";
-    hasRestoredStudentDraft = false;
-    await clearStudentDraft();
-    viewMode = "whiteboard";
-    updateModeUI();
+    if (!result.boardData) throw new Error("課題のデータが見つかりません。");
+    replaceStudentBoard(result.boardData, result.fileId || assignment.boardFileId,
+      result.fileName || assignment.title, assignment.folderPath);
+    showStudentWhiteboard();
     if (statusLabel) statusLabel.textContent = `課題: ${assignment.title} / ${nickname}`;
     setStudentAssignmentPanelOpen(false);
   } catch (error) {
+    if (request !== studentBoardLoadRequest) return;
     console.error("Failed to open assignment", error);
     if (studentAssignmentStatus) {
       studentAssignmentStatus.textContent = `課題を開けませんでした: ${error?.message || error}`;
@@ -368,15 +373,17 @@ const CAPTURE_INTERVAL_MS = Math.max(
   Number(runtimeConfig.thumbnailIntervalMs) || 5000
 );
 
-// キャプチャモード：'whiteboard' or 'screen'
-let captureMode = "whiteboard";
-// 画面表示モード：'whiteboard' | 'screen' | 'notebook'
+// 表示と画像送信は同じモードを参照する。
 let viewMode = "whiteboard";
 let currentStream = null; // ノート提出用カメラの MediaStream
 let notebookPreviewTimerId = null;
+let notebookCameraGeneration = 0;
+let notebookSharing = false;
+let notebookShareGeneration = 0;
 
 let screenStream = null;
 let screenVideo = null;
+let screenCaptureGeneration = 0;
 
 function estimateRealtimeStringBytes(value) {
   return new TextEncoder().encode(String(value || "")).byteLength;
@@ -410,48 +417,6 @@ function encodeCanvasForRealtime(sourceCanvas, options = {}) {
   return null;
 }
 
-async function loadActiveSharedBoard(classCode) {
-  if (!boardApi.enabled || !whiteboard || !classCode) return;
-  // 再接続や再読み込みの直後に、復元した未保存ボードを共有スナップショットで
-  // 上書きしない。未保存状態がないときだけサーバー側の共有ボードを読む。
-  if (whiteboard.isBoardDirty) return;
-  try {
-    const result = await boardApi.getActiveSharedBoard({ classCode });
-    const sharedBoard = result.sharedBoard;
-    if (!sharedBoard || !sharedBoard.boardData) return;
-
-    sharedBoardSession = {
-      id: sharedBoard.sharedBoardId,
-      title: sharedBoard.title || "Shared board",
-    };
-    applyingSharedBoardRemote = true;
-    try {
-      whiteboard.importBoardData(sharedBoard.boardData);
-    } finally {
-      applyingSharedBoardRemote = false;
-    }
-    if (statusLabel) {
-      statusLabel.textContent = `共同編集に参加中: ${classCode} / ${nickname || ""}`;
-    }
-  } catch (err) {
-    console.error("Failed to load active shared board:", err);
-  }
-}
-
-async function publishSharedBoardSnapshotFromStudent(reason = "refresh") {
-  if (!sharedBoardSession || !whiteboard || !currentClassCode) return;
-  const syncPayload = await createBoardSyncPayload();
-  if (!syncPayload) return;
-  await socket.emit("shared-board-snapshot", {
-    classCode: currentClassCode,
-    sharedBoardId: sharedBoardSession.id,
-    title: sharedBoardSession.title,
-    ...syncPayload,
-    active: true,
-    reason,
-  });
-}
-
 // ★チャットを許可する画面モード
 const CHAT_ENABLED_MODES = ["whiteboard", "screen", "notebook"];
 
@@ -460,21 +425,21 @@ let boardDialogOverlay = null;          // オーバーレイ要素
 let boardDialogMode = "save";           // "save" or "load"
 let boardDialogSelectedFolder = "";     // 選択中フォルダ（自分の役割フォルダ内のサブフォルダパス）
 let boardDialogSelectedFileId = null;   // 選択中ファイルID
-let lastUsedFolderPath = "";            // 直近に使ったフォルダを記憶
+let lastUsedFolderPath = "";            // 現在のファイルの保存先。ダイアログの選択とは別に保持
 // 今開いているボードの Drive ファイルID（なければ null）
 let currentBoardFileId = null;
 // 今開いているボードのファイル名（拡張子なし）
 let currentBoardFileName = "";
 let boardFileSaveInFlight = false;
 let boardDialogAfterSave = null;
+let studentBoardGeneration = 0;
+let studentBoardLoadRequest = 0;
 const STUDENT_DRAFT_MARKER_KEY = "classWhiteboard.studentDraftMarker.v1";
 const STUDENT_DRAFT_PAYLOAD_PREFIX = "classWhiteboard.studentDraft.v1:";
 const STUDENT_DRAFT_DB_NAME = "class-whiteboard-student-drafts";
 const STUDENT_DRAFT_STORE_NAME = "drafts";
 const STUDENT_DRAFT_SAVE_DELAY_MS = 150;
 let studentDraftSaveTimerId = null;
-let studentSessionRestoreInProgress = false;
-let hasRestoredStudentDraft = false;
 
 function getStudentDraftKey(classCode = currentClassCode, studentId = nickname) {
   const normalizedClassCode = String(classCode || "").trim().toUpperCase();
@@ -634,6 +599,7 @@ async function clearStudentDraft(draftKey = getStudentDraftKey()) {
 }
 
 async function restoreStudentDraft(classCode, studentId) {
+  const initialRevision = whiteboard.getRevision?.();
   const draftKey = getStudentDraftKey(classCode, studentId);
   const storage = getStudentDraftSessionStorage();
   if (!draftKey) return false;
@@ -677,13 +643,13 @@ async function restoreStudentDraft(classCode, studentId) {
       restoredBoardData = hydratedDraft?.boardData || draft.boardData;
       failedAssetCount = hydratedDraft?.failedAssetPaths?.length || 0;
     } catch (error) {
-      // Asset hydration is best-effort. Keep restoring the local draft so an
-      // offline request cannot replace unsaved work with the shared board.
+      // 画像を取得できなくても端末内の下書きは復元する。
       console.warn("Stored board assets could not be restored.", error);
       failedAssetCount = 1;
     }
   }
 
+  if (initialRevision !== whiteboard.getRevision?.()) return false;
   if (typeof whiteboard.restoreBoardDraft === "function") {
     whiteboard.restoreBoardDraft(restoredBoardData);
   } else {
@@ -692,7 +658,6 @@ async function restoreStudentDraft(classCode, studentId) {
   currentBoardFileId = draft.currentBoardFileId || null;
   currentBoardFileName = draft.currentBoardFileName || "";
   lastUsedFolderPath = draft.lastUsedFolderPath || "";
-  hasRestoredStudentDraft = true;
   if (statusLabel) {
     const savedAt = draft.savedAt ? new Date(draft.savedAt).toLocaleTimeString() : "直前";
     const assetWarning = failedAssetCount
@@ -791,6 +756,35 @@ function ensureStudentPasswordLoginControls() {
 if (studentLoginForm) {
   ensureStudentPasswordLoginControls();
 
+  // Keep browser focus inside the login form without opening the touch keyboard.
+  const behindLogin = Array.from(document.body.children).filter(el =>
+    el !== studentLoginOverlay && !el.inert && el.tagName !== "SCRIPT");
+  const updateLoginFocus = () => {
+    const visible = !studentLoginOverlay.classList.contains("hidden");
+    behindLogin.forEach(el => { el.inert = visible; });
+    if (visible) studentLoginOverlay.focus({ preventScroll: true });
+  };
+  studentLoginOverlay.tabIndex = -1;
+  updateLoginFocus();
+  new MutationObserver(updateLoginFocus).observe(studentLoginOverlay, { attributes: true, attributeFilter: ["class"] });
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Tab" || studentLoginOverlay.classList.contains("hidden")) return;
+    const controls = Array.from(studentLoginForm.querySelectorAll("input, select, button"))
+      .filter(el => !el.disabled && el.getClientRects().length);
+    const first = controls[0], last = controls.at(-1);
+    if (!first) return;
+    if (!event.shiftKey && !controls.includes(document.activeElement)) {
+      event.preventDefault();
+      loginClassCodeInput.focus();
+      return;
+    }
+    if (!controls.includes(document.activeElement) ||
+        document.activeElement === (event.shiftKey ? first : last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  });
+
   if (loginSavedAccountSelect) {
     const hints = getStudentLoginHints();
     loginSavedAccountSelect.innerHTML = `<option value="">新しく入力する</option>`;
@@ -802,6 +796,9 @@ if (studentLoginForm) {
       loginSavedAccountSelect.appendChild(option);
     });
     loginSavedAccountSelect.addEventListener("change", () => {
+      if (!loginSavedAccountSelect.value) return;
+      loginClassCodeInput.setCustomValidity("");
+      loginStudentIdInput.setCustomValidity("");
       const hint = hints[Number(loginSavedAccountSelect.value)];
       if (!hint) return;
       if (loginClassCodeInput) loginClassCodeInput.value = hint.classCode || "";
@@ -811,6 +808,12 @@ if (studentLoginForm) {
     });
   }
 
+  for (const input of [loginClassCodeInput, loginStudentIdInput, loginStudentPasswordInput]) {
+    input?.addEventListener("input", () => {
+      input.setCustomValidity("");
+      if (studentLoginMessage?.classList.contains("is-error")) setStudentLoginMessage("");
+    });
+  }
   studentLoginForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (studentLoginInProgress) return;
@@ -820,7 +823,9 @@ if (studentLoginForm) {
     const password = loginStudentPasswordInput ? loginStudentPasswordInput.value : "";
 
     if (!code || !studentLoginId) {
-      setStudentLoginMessage("クラスコードと生徒IDを入力してください。", true);
+      const input = !code ? loginClassCodeInput : loginStudentIdInput;
+      input.setCustomValidity(!code ? "クラスコードを入力してください。" : "生徒IDを入力してください。");
+      input.reportValidity();
       return;
     }
 
@@ -885,6 +890,7 @@ if (studentLoginForm) {
           ? `${signedInStudent.displayName}（ID: ${canonicalStudentId}）`
           : canonicalStudentId;
         if (statusLabel) statusLabel.textContent = `クラス: ${canonicalClassCode} / ${displayLabel}`;
+        if (statusLabel?.parentElement) statusLabel.parentElement.dataset.identity = canonicalClassCode + "　" + (signedInStudent?.displayName || canonicalStudentId);
         updateModeUI({ notifyRealtime: false });
         void refreshPendingStudentAssignments();
       }
@@ -896,7 +902,6 @@ if (studentLoginForm) {
 
 async function restoreStudentSessionOnLoad() {
   if (!supabaseEnabled || studentLoginInProgress || !studentLoginOverlay) return;
-  studentSessionRestoreInProgress = true;
   setStudentLoginPending(true);
   setStudentLoginMessage("前回のログイン状態と編集中のボードを確認中…");
   try {
@@ -923,12 +928,10 @@ async function restoreStudentSessionOnLoad() {
       ? `${restoredSession.displayName}（ID: ${nickname}）`
       : nickname;
     if (statusLabel) statusLabel.textContent = `クラス: ${currentClassCode} / ${displayLabel}`;
+    if (statusLabel?.parentElement) statusLabel.parentElement.dataset.identity = currentClassCode + "　" + (restoredSession.displayName || nickname);
     updateModeUI({ notifyRealtime: false });
 
-    const draftRestored = await restoreStudentDraft(currentClassCode, nickname);
-    if (!draftRestored) {
-      await loadActiveSharedBoard(currentClassCode);
-    }
+    if (await restoreStudentDraft(currentClassCode, nickname)) notifyStudentBoardReplaced();
     void refreshPendingStudentAssignments();
   } catch (error) {
     console.error("Failed to restore the student session:", error);
@@ -937,7 +940,6 @@ async function restoreStudentSessionOnLoad() {
       true
     );
   } finally {
-    studentSessionRestoreInProgress = false;
     setStudentLoginPending(false);
   }
 }
@@ -958,12 +960,6 @@ socket.on("join-success", (payload) => {
   // Supabase login/restore paths update the UI after the awaited join returns.
   // The legacy Socket.IO path still relies on this server event.
   if (!supabaseEnabled) updateModeUI();
-  if (!studentSessionRestoreInProgress && !hasRestoredStudentDraft) {
-    void loadActiveSharedBoard(payload.classCode);
-  }
-
-  // 既存ボードデータの読み込みなどがあればここで行う
-  // socket.emit("request-board-state", ...);
 });
 
 
@@ -1208,6 +1204,7 @@ function openBoardDialog(mode, options = {}) {
 }
 
 function closeBoardDialog() {
+  if (boardDialogMode === "load") studentBoardLoadRequest += 1;
   boardDialogAfterSave = null;
   if (boardDialogOverlay) {
     boardDialogOverlay.classList.remove("show");
@@ -1275,6 +1272,7 @@ async function reloadFileList(folderPath) {
 
   try {
     const files = await fetchFileList(folderPath);
+    if (folderPath !== boardDialogSelectedFolder) return;
 
     fileListEl.innerHTML = "";
 
@@ -1329,6 +1327,7 @@ async function reloadFileList(folderPath) {
       fileListEl.appendChild(li);
     });
   } catch (err) {
+    if (folderPath !== boardDialogSelectedFolder) return;
     console.error(err);
     alert("ファイル一覧の取得中にエラーが発生しました。");
     fileListEl.innerHTML = `<li>ファイル一覧の取得に失敗しました</li>`;
@@ -1338,7 +1337,7 @@ async function reloadFileList(folderPath) {
 
 function selectFolder(folderPath) {
   boardDialogSelectedFolder = folderPath || "";
-  lastUsedFolderPath = boardDialogSelectedFolder;
+  if (boardDialogMode === "load") studentBoardLoadRequest += 1;
 
   const folderListEl = document.getElementById("boardDialogFolderList");
   const folderInput = document.getElementById("boardDialogFolderInput");
@@ -1364,6 +1363,18 @@ function selectFolder(folderPath) {
 
 // ---- 保存 / 読み込みの実処理 ----
 
+function replaceStudentBoard(boardData, fileId, fileName, folderPath) {
+  if (boardData) {
+    whiteboard.importBoardData(boardData);
+    whiteboard.fitNewMaterial?.();
+  } else whiteboard.newBoard({ emit: false });
+  currentBoardFileId = fileId || null;
+  currentBoardFileName = String(fileName || "").replace(/\.json$/i, "");
+  lastUsedFolderPath = (folderPath || "").trim();
+  notifyStudentBoardReplaced();
+  void clearStudentDraft();
+}
+
 async function studentSaveBoardInternal(folderPath, fileName, overwriteFileId, options = {}) {
   const silent = options.silent === true;
   if (boardFileSaveInFlight) {
@@ -1380,6 +1391,7 @@ async function studentSaveBoardInternal(folderPath, fileName, overwriteFileId, o
   }
 
   boardFileSaveInFlight = true;
+  const generation = studentBoardGeneration;
   try {
     const saveRevision = whiteboard.getRevision?.();
     const boardData = whiteboard.exportBoardData();
@@ -1412,7 +1424,6 @@ async function studentSaveBoardInternal(folderPath, fileName, overwriteFileId, o
     let json = {};
     if (boardApi.enabled) {
       json = await boardApi.saveBoard(payload);
-      whiteboard.applyAssetReferences?.(json.assetReferences);
     } else {
       res = await fetch(`${BOARD_API_BASE}/save`, {
         method: "POST",
@@ -1428,6 +1439,12 @@ async function studentSaveBoardInternal(folderPath, fileName, overwriteFileId, o
       }
     }
 
+    // 保存中に別のボードへ移った場合、元の保存先・画像・保存状態を持ち込まない。
+    if (generation !== studentBoardGeneration) {
+      if (res.ok && json.ok !== false) void refreshPendingStudentAssignments();
+      else if (!silent) alert("切り替え前のホワイトボードを保存できませんでした。");
+      return false;
+    }
     if (!res.ok || json.ok === false) {
       if (!silent) alert(
         (json && json.message) ||
@@ -1437,6 +1454,7 @@ async function studentSaveBoardInternal(folderPath, fileName, overwriteFileId, o
     }
 
     const mode = json.mode || (overwriteFileId ? "update" : "create");
+    if (boardApi.enabled) whiteboard.applyAssetReferences?.(json.assetReferences);
 
     // ★ 今保存したファイル情報を覚えておく（上書き保存ボタン用）
     if (json.fileId) {
@@ -1459,8 +1477,10 @@ async function studentSaveBoardInternal(folderPath, fileName, overwriteFileId, o
       ? whiteboard.markSaved(saveRevision)
       : true;
     if (savedCurrentRevision !== false) {
-      hasRestoredStudentDraft = false;
       await clearStudentDraft();
+      if (generation !== studentBoardGeneration) return false;
+    } else {
+      scheduleStudentDraftSave();
     }
 
     const savedMessage = json.message ||
@@ -1472,12 +1492,14 @@ async function studentSaveBoardInternal(folderPath, fileName, overwriteFileId, o
         ? `${savedMessage}\n保存中に加えた変更はまだ未保存です。もう一度保存してください。`
         : savedMessage);
     }
-    if (savedCurrentRevision !== false) closeBoardDialog();
+    if (savedCurrentRevision !== false && boardDialogMode === "save") closeBoardDialog();
     if (savedCurrentRevision !== false) void refreshPendingStudentAssignments();
     return savedCurrentRevision !== false;
   } catch (err) {
     console.error(err);
-    if (!silent) alert("ホワイトボードの保存に失敗しました。");
+    if (!silent) alert(generation === studentBoardGeneration
+      ? "ホワイトボードの保存に失敗しました。"
+      : "切り替え前のホワイトボードを保存できませんでした。");
     return false;
   } finally {
     boardFileSaveInFlight = false;
@@ -1509,6 +1531,8 @@ async function studentLoadBoardInternal(folderPath, fileId) {
     return;
   }
 
+  const request = ++studentBoardLoadRequest;
+  const revision = whiteboard.getRevision();
   try {
     const payload = {
       action: "loadBoard",
@@ -1518,91 +1542,33 @@ async function studentLoadBoardInternal(folderPath, fileId) {
       folderPath: (folderPath || "").trim(),
       fileId
     };
+    const json = boardApi.enabled
+      ? await boardApi.loadBoard(payload)
+      : await fetch(`${BOARD_API_BASE}/load`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }).then(response => response.json());
 
-    if (boardApi.enabled) {
-      const json = await boardApi.loadBoard(payload);
-      if (!json.ok) {
-        alert(json.message || "Failed to load board.");
-        return;
-      }
-      if (!json.boardData) {
-        alert("Board data was not found.");
-        return;
-      }
-
-      whiteboard.importBoardData(json.boardData);
-      if (typeof whiteboard.markSaved === "function") {
-        whiteboard.markSaved();
-      }
-      currentBoardFileId = json.fileId || fileId || null;
-      currentBoardFileName = json.fileName ? json.fileName.replace(/\.json$/i, "") : "";
-      lastUsedFolderPath = (folderPath || "").trim();
-      hasRestoredStudentDraft = false;
-      await clearStudentDraft();
-      alert("Loaded board.");
-      closeBoardDialog();
-      return;
-    }
-
-    const res = await fetch(`${BOARD_API_BASE}/load`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "loadBoard",
-        role: "student",
-        classCode: currentClassCode,
-        nickname,
-        folderPath: (folderPath || "").trim(),
-        fileId
-      })
-    });
-
-    const text = await res.text();
-    let json;
-    try {
-      json = JSON.parse(text);
-    } catch (e) {
-      console.error("student loadBoard JSON parse error:", e, text);
-      alert("GAS からの応答の解析に失敗しました。");
-      return;
-    }
-
-    if (!json.ok) {
+    if (request !== studentBoardLoadRequest) return;
+    if (!json.ok || !json.boardData) {
       alert(json.message || "ホワイトボードの読み込みに失敗しました。");
       return;
     }
-
-    if (!json.boardData) {
-      alert("ボードデータが見つかりませんでした。");
+    if (revision !== whiteboard.getRevision()) {
+      alert("読み込み中にボードが変更されました。もう一度開いてください。");
       return;
     }
 
-    whiteboard.importBoardData(json.boardData);
-
-    // ★ 読み込み直後の状態を「保存済み」とみなす
-    if (typeof whiteboard.markSaved === "function") {
-      whiteboard.markSaved();
-    }
-
-    // ★ 今開いているファイル情報を更新
-    currentBoardFileId = json.fileId || fileId || null;
-    if (json.fileName) {
-      currentBoardFileName = json.fileName.replace(/\.json$/i, "");
-    } else {
-      currentBoardFileName = "";
-    }
-    lastUsedFolderPath = (folderPath || "").trim();
-    hasRestoredStudentDraft = false;
-    await clearStudentDraft();
-
+    replaceStudentBoard(json.boardData, json.fileId || fileId, json.fileName, folderPath);
     alert("ホワイトボードを読み込みました。");
     closeBoardDialog();
   } catch (err) {
+    if (request !== studentBoardLoadRequest) return;
     console.error(err);
     alert("ホワイトボードの読み込み中にエラーが発生しました。");
   }
 }
-
 
 // ---- モーダル内ボタンのハンドラ ----
 
@@ -1671,12 +1637,8 @@ if (studentOverwriteSaveBtn) {
   });
 }
 
-async function resetStudentBoardForNewFile() {
-  whiteboard.newBoard();
-  currentBoardFileId = null;
-  currentBoardFileName = "";
-  hasRestoredStudentDraft = false;
-  await clearStudentDraft();
+function resetStudentBoardForNewFile() {
+  replaceStudentBoard(null, null, "", "");
 }
 
 async function createNewStudentBoard() {
@@ -1703,7 +1665,7 @@ async function createNewStudentBoard() {
     }
   }
 
-  await resetStudentBoardForNewFile();
+  resetStudentBoardForNewFile();
 }
 
 studentNewBoardBtn?.addEventListener("click", () => void createNewStudentBoard());
@@ -1718,6 +1680,7 @@ socket.on("join-student", payload => {
    ======================================== */
 
 function updateModeUI({ notifyRealtime = true } = {}) {
+  if (viewMode !== "screen") stopScreenCapture();
   // ボタンの見た目
   if (modeWhiteboardBtn) {
     const active = viewMode === "whiteboard";
@@ -1799,6 +1762,7 @@ function updateModeUI({ notifyRealtime = true } = {}) {
   if (notifyRealtime && currentClassCode && nickname) {
     socket.emit("student-mode-change", {
       classCode: currentClassCode,
+      notebookSharing,
       mode: viewMode
     });
   }
@@ -1806,14 +1770,21 @@ function updateModeUI({ notifyRealtime = true } = {}) {
 
 
 function stopScreenCapture() {
+  screenCaptureGeneration += 1;
   if (screenStream) {
     screenStream.getTracks().forEach(t => t.stop());
     screenStream = null;
+    socket.emit("student-screen-share-stopped", { classCode: currentClassCode });
   }
   if (screenVideo) {
     screenVideo.srcObject = null;
   }
-  socket.emit("student-screen-share-stopped", { classCode: currentClassCode });
+}
+
+function showStudentWhiteboard() {
+  viewMode = "whiteboard";
+  updateModeUI();
+  sendWhiteboardThumbnail();
 }
 
 async function startScreenCapture() {
@@ -1821,11 +1792,17 @@ async function startScreenCapture() {
     alert("このブラウザは画面共有に対応していません。");
     return false;
   }
+  stopScreenCapture();
+  const generation = screenCaptureGeneration;
   try {
     const stream = await navigator.mediaDevices.getDisplayMedia({
       video: { cursor: "always" },
       audio: false
     });
+    if (generation !== screenCaptureGeneration) {
+      stream.getTracks().forEach(track => track.stop());
+      return null;
+    }
     screenStream = stream;
 
     if (!screenVideo) {
@@ -1840,14 +1817,12 @@ async function startScreenCapture() {
 
     screenVideo.srcObject = stream;
     await screenVideo.play();
+    if (generation !== screenCaptureGeneration) return null;
 
     const tracks = stream.getVideoTracks();
     if (tracks[0]) {
       tracks[0].addEventListener("ended", () => {
-        stopScreenCapture();
-        captureMode = "whiteboard";
-        viewMode = "whiteboard";
-        updateModeUI();
+        if (screenStream === stream) showStudentWhiteboard();
       });
     }
 
@@ -1857,6 +1832,8 @@ async function startScreenCapture() {
 
     return true;
   } catch (err) {
+    if (generation !== screenCaptureGeneration) return null;
+    stopScreenCapture();
     console.error("screen capture error", err);
     alert("画面共有がキャンセルされました。");
     return false;
@@ -1864,17 +1841,7 @@ async function startScreenCapture() {
 }
 
 if (modeWhiteboardBtn) {
-  modeWhiteboardBtn.addEventListener("click", () => {
-    if (viewMode === "whiteboard") return;
-    // 画面共有を停止
-    if (captureMode === "screen") {
-      stopScreenCapture();
-      captureMode = "whiteboard";
-    }
-    viewMode = "whiteboard";
-    updateModeUI();
-    sendWhiteboardThumbnail();
-  });
+  modeWhiteboardBtn.addEventListener("click", showStudentWhiteboard);
 }
 
 if (modeScreenBtn) {
@@ -1882,21 +1849,17 @@ if (modeScreenBtn) {
     if (viewMode === "screen") return;
     if (!currentClassCode || !nickname) {
       alert("先にクラスに参加してください。");
-      viewMode = "whiteboard";
-      captureMode = "whiteboard";
-      updateModeUI();
+      showStudentWhiteboard();
       return;
     }
     const ok = await startScreenCapture();
+    if (ok === null) return; // 許可を待つ間にモードが変更された
     if (ok) {
-      captureMode = "screen";
       viewMode = "screen";
       updateModeUI();
       sendWhiteboardThumbnail();
     } else {
-      captureMode = "whiteboard";
-      viewMode = "whiteboard";
-      updateModeUI();
+      showStudentWhiteboard();
     }
   });
 }
@@ -1907,17 +1870,11 @@ if (modeNotebookBtn) {
       alert("先にクラスに参加してください。");
       return;
     }
-    // ノート提出モードでは画面共有はオフ・ホワイトボード送信は通常通り
-    if (captureMode === "screen") {
-      stopScreenCapture();
-      captureMode = "whiteboard";
-    }
     viewMode = "notebook";
     updateModeUI();
   });
 }
 
-updateModeUI();
 
 /* ========================================
    チャット：共通関数（生徒）
@@ -1987,7 +1944,22 @@ function renderStudentChatMessages() {
 
     const bubble = document.createElement("div");
     bubble.className = "chat-message-bubble" + (m.kind === "reaction" ? " chat-message-bubble--reaction" : "");
-    bubble.textContent = m.text;
+    if (m.kind === "image") {
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "chat-correction";
+      const thumb = document.createElement("img");
+      thumb.alt = "添削画像を拡大する";
+      thumb.addEventListener("load", () => {
+        if (m === chatMessages.at(-1)) chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+      });
+      thumb.src = m.imageData;
+      open.append(thumb, "添削画像を開く");
+      open.addEventListener("click", () => openFeedbackImage(m.imageData));
+      bubble.appendChild(open);
+    } else {
+      bubble.textContent = m.text;
+    }
 
     row.appendChild(meta);
     row.appendChild(bubble);
@@ -2097,16 +2069,12 @@ socket.on("realtime-reconnected", ({ classCode }) => {
   const restoredClassCode = classCode || currentClassCode;
   if (!restoredClassCode) return;
   sendWhiteboardThumbnail();
-  if (!whiteboard?.isBoardDirty) {
-    void loadActiveSharedBoard(restoredClassCode);
-  }
+  void refreshPendingStudentAssignments();
   if (currentTeacherSocketId) {
     void sendBoardStateToTeacher(currentTeacherSocketId);
   }
   if (statusLabel) {
-    statusLabel.textContent = sharedBoardSession
-      ? `共同編集に再接続しました: ${restoredClassCode} / ${nickname || ""}`
-      : `クラス: ${restoredClassCode} / ${nickname || ""}`;
+    statusLabel.textContent = `クラス: ${restoredClassCode} / ${nickname || ""}`;
   }
 });
 
@@ -2132,10 +2100,10 @@ function transmitWhiteboardThumbnail() {
   // ノート提出モードでは、ホワイトボードではなく台形補正後の画像を送る。
   // 教師側のタイル表示はこの通常サムネイル経路を使うため、個別監視の開始を待たない。
   if (viewMode === "notebook") {
-    if (!currentStream || !previewCanvas || !videoEl?.videoWidth || !videoEl?.videoHeight) {
+    if (!notebookSharing || !currentStream || !previewCanvas || !videoEl?.videoWidth || !videoEl?.videoHeight) {
       return false;
     }
-    drawCorrectedFrameToPreview();
+    if (!drawCorrectedFrameToPreview()) return false;
     const dataUrl = encodeCanvasForRealtime(previewCanvas, {
       maxWidth: highQualityMode ? 960 : 720,
       quality: highQualityMode ? 0.72 : 0.52,
@@ -2151,7 +2119,7 @@ function transmitWhiteboardThumbnail() {
   }
 
   // 画面共有モード
-  if (captureMode === "screen") {
+  if (viewMode === "screen") {
     if (!screenStream || !screenVideo || screenVideo.readyState < 2) return false;
 
     const track = screenStream.getVideoTracks()[0];
@@ -2249,9 +2217,9 @@ function transmitWhiteboardThumbnail() {
    ======================================== */
 
 function sendHighres() {
-  if (!currentClassCode || !nickname) return;
+  if (!currentClassCode || !nickname || viewMode === "notebook") return;
 
-  if (captureMode === "screen") {
+  if (viewMode === "screen") {
     if (!screenStream || !screenVideo || screenVideo.readyState < 2) return;
 
     const track = screenStream.getVideoTracks()[0];
@@ -2351,7 +2319,7 @@ socket.on("chat-message", payload => {
   const text = payload.message;
   const timestamp = payload.timestamp || Date.now();
 
-    chatMessages.push({
+  receiveTeacherMessage({
       from: "them",
       nickname: fromNickname,
       text,
@@ -2359,7 +2327,10 @@ socket.on("chat-message", payload => {
       reaction: payload.reaction || "",
       timestamp
   });
+});
 
+function receiveTeacherMessage(message) {
+  chatMessages.push(message);
   if (chatPanelOpen) {
     renderStudentChatMessages();
   } else if (chatToggleBtn) {
@@ -2368,7 +2339,7 @@ socket.on("chat-message", payload => {
     // ★ ここを追加：通知ドット点灯
     showStudentChatNotifyDot();
   }
-});
+}
 /* ========================================
    ノート提出（カメラ / 台形補正）関連
    ======================================== */
@@ -2395,11 +2366,10 @@ const cameraResetViewBtn = document.getElementById("cameraResetViewBtn");
 const cameraZoomLabel = document.getElementById("cameraZoomLabel");
 const previewCanvas = document.getElementById("previewCanvas");
 const previewCtx = previewCanvas ? previewCanvas.getContext("2d") : null;
-const feedbackSection = document.querySelector(".feedback-section");
+const feedbackDialog = document.getElementById("feedbackDialog");
 const feedbackImage = document.getElementById("feedbackImage");
 const feedbackViewport = document.getElementById("feedbackViewport");
 const feedbackResetBtn = document.getElementById("feedbackResetBtn");
-const feedbackExpandBtn = document.getElementById("feedbackExpandBtn");
 const feedbackZoomOutBtn = document.getElementById("feedbackZoomOutBtn");
 const feedbackZoomInBtn = document.getElementById("feedbackZoomInBtn");
 const feedbackZoomLabel = document.getElementById("feedbackZoomLabel");
@@ -2547,7 +2517,7 @@ function updateExpandedButton(button, expanded) {
   button.setAttribute("aria-pressed", String(expanded));
   const label = button.querySelector(".notebook-expand-label");
   if (label) label.textContent = expanded ? "縮小する" : "拡大表示";
-  const targetName = button === feedbackExpandBtn ? "フィードバック" : "撮影映像";
+  const targetName = "撮影映像";
   const actionLabel = expanded ? `${targetName}を元の大きさに戻す` : `${targetName}を拡大表示`;
   button.setAttribute("aria-label", actionLabel);
   button.title = actionLabel;
@@ -2555,17 +2525,13 @@ function updateExpandedButton(button, expanded) {
 
 function closeExpandedNotebookPanel() {
   const cameraWasExpanded = videoSection?.classList.contains("is-expanded");
-  const feedbackWasExpanded = feedbackSection?.classList.contains("is-expanded");
   videoSection?.classList.remove("is-expanded");
-  feedbackSection?.classList.remove("is-expanded");
   updateExpandedButton(cameraExpandBtn, false);
-  updateExpandedButton(feedbackExpandBtn, false);
   document.body.classList.remove("notebook-panel-expanded");
 
   if (cameraWasExpanded) resetCameraView();
   requestAnimationFrame(() => {
     if (cameraWasExpanded) drawCornerSelectionOverlay();
-    if (feedbackWasExpanded) centerFeedbackImage();
   });
 }
 
@@ -2581,8 +2547,6 @@ function openExpandedNotebookPanel(section, button) {
     if (section === videoSection) {
       resetCameraView();
       drawCornerSelectionOverlay();
-    } else if (section === feedbackSection) {
-      centerFeedbackImage();
     }
   });
 }
@@ -2611,8 +2575,8 @@ function updateCornerSelectionUI() {
   if (phaseChanged) {
     closeExpandedNotebookPanel();
     resetCameraView();
+    updateNotebookCaptureLayout();
     requestAnimationFrame(() => {
-      centerFeedbackImage();
       if (viewMode === "notebook") {
         const nextControl = cornersLocked ? resetPerspectiveBtn : cameraExpandBtn;
         nextControl?.focus({ preventScroll: true });
@@ -2677,7 +2641,31 @@ function drawCornerSelectionOverlay() {
   cornerSelectionCtx.restore();
 }
 
+function setNotebookSharing(active) {
+  if (active === notebookSharing) return;
+  notebookSharing = active;
+  ++notebookShareGeneration;
+  updateNotebookCaptureLayout();
+  if (!currentClassCode || viewMode !== "notebook") return;
+  // This signal contains no image. The teacher can clear a stale preview immediately.
+  socket.emit("student-mode-change", { classCode: currentClassCode, mode: "notebook", notebookSharing });
+  if (active) sendWhiteboardThumbnail();
+}
+
+document.getElementById("shareNotebookBtn")?.addEventListener("click", () => {
+  if (notebookSharing) {
+    setNotebookSharing(false);
+  } else if (viewMode === "notebook" && currentStream && cornersLocked && drawCorrectedFrameToPreview()) {
+    setNotebookSharing(true);
+  }
+});
+document.getElementById("notebookBackBtn")?.addEventListener("click", showStudentWhiteboard);
+cameraSelect?.addEventListener("change", () => {
+  if (currentStream) stopNotebookCamera();
+});
+
 function resetPerspectiveCorrection() {
+  setNotebookSharing(false);
   selectedCorners = [];
   cornersLocked = false;
   updateCornerSelectionUI();
@@ -2691,12 +2679,13 @@ socket.on("setHighQualityMode", ({ enabled }) => {
   // 解像度を切り替え
   setupPreviewCanvas();
   // 初回・設定変更も共通の送信間隔制限を通す。
-  if (viewMode === "notebook" && currentStream) sendWhiteboardThumbnail();
+  if (viewMode === "notebook" && notebookSharing) sendWhiteboardThumbnail();
 });
 
 // 用紙サイズ・向きの変更を送信プレビューの縦横比へ反映する。
 if (paperSizeSelect) {
   paperSizeSelect.addEventListener("change", () => {
+    setNotebookSharing(false);
     currentPaperSize = paperSizeSelect.value;
     setupPreviewCanvas();
   });
@@ -2737,16 +2726,20 @@ if (startCameraBtn) {
 
     // 再起動時は、古い映像とプレビュー更新タイマーを一緒に停止する。
     stopNotebookCamera();
+    const generation = notebookCameraGeneration;
 
     const deviceId = cameraSelect ? cameraSelect.value : undefined;
 
     try {
       const stream = await openNotebookCamera(navigator.mediaDevices, deviceId);
-      if (viewMode !== "notebook") {
+      if (generation !== notebookCameraGeneration || viewMode !== "notebook") {
         stream.getTracks().forEach((t) => t.stop());
         return;
       }
       currentStream = stream;
+      stream.getVideoTracks?.()[0]?.addEventListener?.("ended", () => {
+        if (currentStream === stream) stopNotebookCamera();
+      });
       updateNotebookCaptureLayout();
 
       if (videoEl) {
@@ -2761,11 +2754,11 @@ if (startCameraBtn) {
           setupPreviewCanvas();
           updateCornerSelectionUI();
           startNotebookPreviewLoop();
-          // カメラ起動を共通の送信スケジュールへ通知する。
-          sendWhiteboardThumbnail();
+
         };
       }
     } catch (e) {
+      if (generation !== notebookCameraGeneration) return;
       console.error(e);
       alert("カメラの起動に失敗しました");
     }
@@ -2851,13 +2844,17 @@ if (cornerSelectionCanvas) {
       nx: x / videoRect.width,
       ny: y / videoRect.height,
     });
-    if (selectedCorners.length === 4) cornersLocked = true;
+    if (selectedCorners.length === 4) {
+      if (!getOrderedCornersFromClicks()) {
+        selectedCorners = [];
+        updateCornerSelectionUI();
+        cornerInstruction.textContent = "左上から時計回りに選び直してください";
+        return;
+      }
+      cornersLocked = true;
+    }
     updateCornerSelectionUI();
     drawCorrectedFrameToPreview();
-    if (cornersLocked) {
-      // 台形補正の確定を共通の送信スケジュールへ通知する。
-      sendWhiteboardThumbnail();
-    }
   };
 
   cornerSelectionCanvas.addEventListener("pointerup", (event) => {
@@ -2885,10 +2882,6 @@ cameraResetViewBtn?.addEventListener("click", resetCameraView);
 cameraExpandBtn?.addEventListener("click", () => {
   openExpandedNotebookPanel(videoSection, cameraExpandBtn);
 });
-feedbackExpandBtn?.addEventListener("click", () => {
-  openExpandedNotebookPanel(feedbackSection, feedbackExpandBtn);
-});
-
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && document.body.classList.contains("notebook-panel-expanded")) {
     closeExpandedNotebookPanel();
@@ -2912,8 +2905,12 @@ if (notebookCameraStage && typeof ResizeObserver !== "undefined") {
  */
 function getOrderedCornersFromClicks() {
   if (selectedCorners.length !== 4) return null;
-  const [p0, p1, p2, p3] = selectedCorners;
-  return [p0, p1, p2, p3]; // TL, TR, BR, BL
+  // Reject crossed, concave or degenerate selections before enabling sharing.
+  for (let i = 0; i < 4; i++) {
+    const a = selectedCorners[i], b = selectedCorners[(i + 1) % 4], c = selectedCorners[(i + 2) % 4];
+    if ((b.nx - a.nx) * (c.ny - b.ny) - (b.ny - a.ny) * (c.nx - b.nx) <= .0001) return null;
+  }
+  return selectedCorners;
 }
 
 function getSquareToQuadrilateralTransform(points) {
@@ -3001,7 +2998,7 @@ function renderPerspectiveCorrection(sourceCanvas, targetCanvas, sourcePoints) {
 
 // 台形補正メイン
 function drawCorrectedFrameToPreview() {
-  drawCorrectedFrameToCanvas(previewCanvas);
+  return drawCorrectedFrameToCanvas(previewCanvas);
 }
 
 // A modal frame is corrected directly from the camera, never enlarged from
@@ -3011,74 +3008,55 @@ function drawCorrectedFrameToCanvas(targetCanvas) {
   const targetCtx = targetCanvas.getContext("2d");
   if (!targetCtx) return;
 
-  const vw = videoEl.videoWidth;
-  const vh = videoEl.videoHeight;
-  if (!vw || !vh) {
-    // カメラがまだ準備できていない場合は真っ白に
-    targetCtx.clearRect(0, 0, targetCanvas.width, targetCanvas.height);
-    return;
-  }
-
-  const dw = targetCanvas.width;
-  const dh = targetCanvas.height;
-
-  // 元映像を隠しキャンバスに描画
-  srcCanvas.width = vw;
-  srcCanvas.height = vh;
-  srcCtx.drawImage(videoEl, 0, 0, vw, vh);
-
+  const vw = videoEl.videoWidth, vh = videoEl.videoHeight;
+  const corners = getOrderedCornersFromClicks();
   try {
-    if (selectedCorners.length === 4) {
-      const orderedNorm = getOrderedCornersFromClicks();
-      if (orderedNorm) {
-        const sourcePoints = orderedNorm.map((point) => ({
-          x: point.nx * (vw - 1),
-          y: point.ny * (vh - 1),
-        }));
-        if (!renderPerspectiveCorrection(srcCanvas, targetCanvas, sourcePoints)) {
-          targetCtx.drawImage(videoEl, 0, 0, dw, dh);
-        }
-      } else {
-        targetCtx.drawImage(videoEl, 0, 0, dw, dh);
-      }
-    } else {
-      targetCtx.drawImage(videoEl, 0, 0, dw, dh);
+    if (vw && vh && corners) {
+      srcCanvas.width = vw;
+      srcCanvas.height = vh;
+      srcCtx.drawImage(videoEl, 0, 0, vw, vh);
+      const points = corners.map(({ nx, ny }) => ({ x: nx * (vw - 1), y: ny * (vh - 1) }));
+      if (renderPerspectiveCorrection(srcCanvas, targetCanvas, points)) return true;
     }
-  } catch (e) {
-    console.error("Perspective correction failed", e);
-    targetCtx.drawImage(videoEl, 0, 0, dw, dh);
+  } catch (error) {
+    console.warn("Notebook correction failed", error);
   }
+  // Never fall back to sending the uncropped camera frame.
+  targetCtx.clearRect(0, 0, targetCanvas.width, targetCanvas.height);
+  setNotebookSharing(false);
+  if (corners) {
+    const instruction = document.getElementById("shareInstruction");
+    if (instruction) instruction.textContent = "補正できません。四隅を選び直してください。";
+  }
+  return false;
 }
 
-// 教員からのフィードバック画像受信（パン＆ズーム付きビューアに表示）
-// 先生 → 生徒へ「添削済み画像」を受信（中央・自動フィット拡大）
-// 教員からのフィードバック画像受信（中央フィット＋パン＆ズーム）
+// 教員からのフィードバック画像受信。個別宛先の既存経路を利用し、チャット履歴に残す。
 socket.on("teacherSharedImage", ({ imageData }) => {
-  if (!feedbackImage || !imageData) return;
-
-  const img = new Image();
-  img.onload = () => {
-    fbImgWidth = img.width;
-    fbImgHeight = img.height;
-
-    // 元サイズを明示しておく（transform はこれを基準にスケール）
-    feedbackImage.style.width = `${fbImgWidth}px`;
-    feedbackImage.style.height = `${fbImgHeight}px`;
-
-    feedbackImage.src = imageData;
-    feedbackViewport?.classList.add("has-feedback");
-    feedbackSection?.classList.add("has-feedback");
-    for (const control of [feedbackZoomOutBtn, feedbackZoomInBtn, feedbackResetBtn, feedbackExpandBtn]) {
-      if (control) control.disabled = false;
-    }
-
-    // 中央フィット
-    centerFeedbackImage();
-  };
-  img.src = imageData;
+  if (typeof imageData !== "string" || !/^data:image\/(?:jpeg|png|webp);base64,/i.test(imageData)) return;
+  receiveTeacherMessage({
+    from: "them", nickname: "先生", kind: "image", imageData,
+    text: "添削画像", timestamp: Date.now()
+  });
 });
 
-
+function openFeedbackImage(imageData) {
+  if (!feedbackDialog || !feedbackImage) return;
+  feedbackImage.onload = () => {
+    fbImgWidth = feedbackImage.naturalWidth;
+    fbImgHeight = feedbackImage.naturalHeight;
+    feedbackImage.style.width = fbImgWidth + "px";
+    feedbackImage.style.height = fbImgHeight + "px";
+    feedbackViewport.classList.add("has-feedback");
+    for (const control of [feedbackZoomOutBtn, feedbackZoomInBtn, feedbackResetBtn]) {
+      control.disabled = false;
+    }
+    centerFeedbackImage();
+  };
+  feedbackDialog.showModal();
+  feedbackImage.src = imageData;
+}
+document.getElementById("feedbackCloseBtn")?.addEventListener("click", () => feedbackDialog.close());
 
 // ===== フィードバックビューアの操作 =====
 if (feedbackViewport) {
@@ -3146,8 +3124,7 @@ function startNotebookPreviewLoop() {
     if (!stream || currentStream !== stream || viewMode !== "notebook") return;
     try {
       drawCorrectedFrameToPreview();
-      // 一覧表示中だけ共通の送信制限を通して送る。別の送信経路は作らない。
-      sendWhiteboardThumbnail();
+      if (notebookSharing) sendWhiteboardThumbnail();
     } catch (error) {
       console.warn("Notebook preview update failed; the next update will retry.", error);
     } finally {
@@ -3159,10 +3136,22 @@ function startNotebookPreviewLoop() {
 
 // ノート提出用カメラ停止
 function stopNotebookCamera() {
+  notebookCameraGeneration += 1;
+  if (currentStream) {
+    setNotebookSharing(false);
+    selectedCorners = [];
+    cornersLocked = false;
+    updateCornerSelectionUI();
+    closeExpandedNotebookPanel();
+  }
   if (notebookPreviewTimerId !== null) clearTimeout(notebookPreviewTimerId);
   notebookPreviewTimerId = null;
   if (currentStream) {
     currentStream.getTracks().forEach((t) => t.stop());
+    if (videoEl?.srcObject === currentStream) {
+      videoEl.onloadedmetadata = null;
+      videoEl.srcObject = null;
+    }
     currentStream = null;
   }
   updateNotebookCaptureLayout();
@@ -3171,16 +3160,34 @@ function stopNotebookCamera() {
 function updateNotebookCaptureLayout() {
   if (!notebookLayoutEl) return;
   const cameraActive = !!currentStream;
+  const ready = cameraActive && cornersLocked;
+  notebookLayoutEl.classList.toggle("sharing", notebookSharing);
+  const status = document.getElementById("notebookStatus");
+  if (status) status.textContent = notebookSharing ? "先生に共有中" : "未共有";
+  const step = !cameraActive ? 0 : ready ? 2 : 1;
+  notebookLayoutEl.querySelectorAll?.(".notebook-steps li").forEach((el, i) => {
+    if (i === step) el.setAttribute("aria-current", "step");
+    else el.removeAttribute("aria-current");
+  });
+  const share = document.getElementById("shareNotebookBtn");
+  if (share) {
+    share.disabled = !ready;
+    share.textContent = notebookSharing ? "共有を停止" : "先生に共有";
+  }
+  const instruction = document.getElementById("shareInstruction");
+  if (instruction) instruction.textContent = notebookSharing
+    ? "添削画像はチャットに届きます。" : "映る範囲を確認してください。";
   notebookLayoutEl.classList.toggle("camera-active", cameraActive);
-  // updateModeUI はノート提出用の定数初期化より先に呼ばれるため、ここではDOMから取得する。
   const captureButton = document.getElementById("startCameraBtn");
   if (captureButton) {
     captureButton.classList.toggle("notebook-action-primary", !cameraActive);
     captureButton.classList.toggle("notebook-action-quiet", cameraActive);
     const label = captureButton.querySelector("span");
-    if (label) label.textContent = cameraActive ? "カメラを再起動" : "撮影を開始";
+    if (label) label.textContent = cameraActive ? "カメラを再起動" : "カメラを開く";
   }
 }
+
+updateModeUI();
 
 // ページ読み込み時
 window.addEventListener("load", async () => {
@@ -3219,11 +3226,11 @@ function sampleThumbnail() {
   let source;
   let key;
   if (viewMode === "notebook") {
-    if (!currentStream || !videoEl?.videoWidth || !videoEl?.videoHeight) return null;
+    if (!notebookSharing || !currentStream || !videoEl?.videoWidth || !videoEl?.videoHeight) return null;
     source = videoEl;
     key = [viewMode, currentClassCode, nickname, highQualityMode,
       previewCanvas?.width, previewCanvas?.height, selectedCorners];
-  } else if (captureMode === "screen") {
+  } else if (viewMode === "screen") {
     if (!screenStream || !screenVideo || screenVideo.readyState < 2) return null;
     source = screenVideo;
     key = [viewMode, currentClassCode, nickname, source.videoWidth, source.videoHeight];
@@ -3287,14 +3294,29 @@ const MAX_MONITOR_SNAPSHOT_ATTEMPTS = 3;
 let boardSnapshotSaveInFlight = null;
 let lastAppliedTeacherSyncToken = null;
 let boardSyncRevision = 0;
+let boardStartRevision = 0;
 let currentMonitorRequestId = null;
+
+function notifyStudentBoardReplaced() {
+  studentBoardGeneration += 1;
+  studentBoardLoadRequest += 1;
+  boardSyncRevision += 1;
+  boardStartRevision = boardSyncRevision;
+  if (!currentTeacherSocketId) return;
+  // 別のファイルへ移るときは、以前の同期の応答を待たずに新しい全体を送る。
+  monitorRefreshRevision = boardSyncRevision;
+  pendingMonitorSnapshot = null;
+  monitorSnapshotAttempts = 0;
+  hasSentInitialBoardData = false;
+  forceNextBoardSync = true;
+}
 
 async function createBoardSyncPayload() {
   if (!whiteboard || !currentClassCode || !nickname) return null;
   const requestId = currentMonitorRequestId;
   if (boardSnapshotSaveInFlight) {
     const previous = await boardSnapshotSaveInFlight;
-    if (previous?.requestId === requestId) return previous;
+    if (previous?.requestId === requestId && previous.syncRevision >= monitorRefreshRevision) return previous;
     if (requestId !== currentMonitorRequestId) return null;
     return createBoardSyncPayload();
   }
@@ -3322,6 +3344,7 @@ async function createBoardSyncPayload() {
         nickname,
         boardData,
       });
+      if (syncRevision < monitorRefreshRevision) return null;
       whiteboard.applyAssetReferences?.(result.assetReferences);
       return {
         boardData: null,
@@ -3356,7 +3379,7 @@ async function sendBoardStateToTeacher(teacherSocketId, monitorRequestId = curre
 }
 
 
-// ★ 教員が共同編集セッションに参加
+// 教員が生徒の個別確認に参加
 socket.on("teacher-joined-session", ({ teacherSocketId }) => {
   if (!whiteboard) return;
   void sendBoardStateToTeacher(teacherSocketId);
@@ -3377,15 +3400,20 @@ socket.on("teacher-board-state-ack", ({ teacherSocketId, monitorRequestId, snaps
 socket.on("teacher-whiteboard-action", ({ action, teacherSocketId, monitorRequestId }) => {
   if (!whiteboard) return;
   if (monitorRequestId && monitorRequestId !== currentMonitorRequestId) return;
-  whiteboard.applyAction(action);
-  scheduleStudentDraftSave();
-  boardSyncRevision += 1;
+  // 旧ファイルの表示中に送られた添削は新しいボードへ持ち込まない。
+  // 未適用の応答には版番号を付けず、教員側に最新状態の取得を促す。
+  const previousBoard = Number.isSafeInteger(action?.boardBaseline) && action.boardBaseline < boardStartRevision;
+  if (!previousBoard) {
+    whiteboard.applyAction(action, { markDirty: true });
+    scheduleStudentDraftSave();
+    boardSyncRevision += 1;
+    if (action?.teacherSyncToken) lastAppliedTeacherSyncToken = action.teacherSyncToken;
+  }
   if (action?.teacherSyncToken) {
-    lastAppliedTeacherSyncToken = action.teacherSyncToken;
     void socket.emit("student-teacher-action-ack", {
       targetTeacherSocketId: teacherSocketId || currentTeacherSocketId,
       teacherSyncToken: action.teacherSyncToken,
-      boardRevision: boardSyncRevision,
+      boardRevision: previousBoard ? null : boardSyncRevision,
       monitorRequestId: currentMonitorRequestId,
     });
   }
@@ -3400,18 +3428,6 @@ if (whiteboard) {
   whiteboard.onAction = (action) => {
     scheduleStudentDraftSave();
     boardSyncRevision += 1;
-
-    if (sharedBoardSession && !applyingSharedBoardRemote) {
-      if (action?.type === "refresh") {
-        void publishSharedBoardSnapshotFromStudent("refresh");
-      } else {
-        socket.emit("shared-board-action", {
-          classCode: currentClassCode,
-          sharedBoardId: sharedBoardSession.id,
-          action
-        });
-      }
-    }
 
     // 教員が監視中の場合のみ送信
     if (currentTeacherSocketId) {
@@ -3443,51 +3459,7 @@ if (whiteboard) {
   };
 }
 
-// ★ モニタリング開始通知（既存の処理に teacherSocketId 保存を追加）
-socket.on("shared-board-snapshot", ({ sharedBoardId, title, boardData, active }) => {
-  if (!sharedBoardId) return;
-  if (active === false) {
-    if (sharedBoardSession?.id === sharedBoardId) {
-      sharedBoardSession = null;
-      if (statusLabel && currentClassCode && nickname) {
-        statusLabel.textContent = `Class: ${currentClassCode} / ${nickname}`;
-      }
-    }
-    return;
-  }
-
-  sharedBoardSession = {
-    id: sharedBoardId,
-    title: title || "Shared board",
-  };
-  if (!boardData && currentClassCode) {
-    void loadActiveSharedBoard(currentClassCode);
-  }
-  if (whiteboard && boardData && typeof whiteboard.importBoardData === "function") {
-    applyingSharedBoardRemote = true;
-    try {
-      whiteboard.importBoardData(boardData);
-    } finally {
-      applyingSharedBoardRemote = false;
-    }
-  }
-  if (statusLabel && currentClassCode) {
-    statusLabel.textContent = `共同編集に参加中: ${currentClassCode} / ${nickname || ""}`;
-  }
-});
-
-socket.on("shared-board-action", ({ sharedBoardId, action }) => {
-  if (!sharedBoardSession || sharedBoardSession.id !== sharedBoardId) return;
-  if (!whiteboard || !action || typeof whiteboard.applyAction !== "function") return;
-  applyingSharedBoardRemote = true;
-  try {
-    whiteboard.applyAction(action);
-    scheduleStudentDraftSave();
-  } finally {
-    applyingSharedBoardRemote = false;
-  }
-});
-
+// 教員からの個別確認開始
 socket.on("start-monitoring", ({ teacherSocketId, monitorRequestId }) => {
   console.log("Monitoring started by", teacherSocketId);
   currentTeacherSocketId = teacherSocketId;
@@ -3499,7 +3471,7 @@ socket.on("start-monitoring", ({ teacherSocketId, monitorRequestId }) => {
   monitorRefreshRevision = boardSyncRevision;
   recordDiagnostic("monitor-start", { requestId: currentMonitorRequestId, revision: boardSyncRevision });
 
-  // ★ 共同編集開始時に、現在のボード状態を教員に送る
+  // 個別確認開始時に、現在のボード状態を教員に送る
 
   if (monitorIntervalId) clearTimeout(monitorIntervalId);
   const generation = ++monitorLoopGeneration;
@@ -3583,20 +3555,23 @@ async function sendScreenUpdate(teacherSocketId, monitorRequestId = currentMonit
   } else if (monitoringMode === "notebook") {
     // === ノート提出モード：台形補正後のノート画像を送る ===
     if (!currentStream || !videoEl?.videoWidth || !videoEl?.videoHeight) return;
+    if (!notebookSharing) return;
+    const shareGeneration = notebookShareGeneration;
     const notebookStream = currentStream;
+    const stillSharing = () => notebookSharing && notebookShareGeneration === shareGeneration &&
+      currentStream === notebookStream && viewMode === "notebook" &&
+      currentTeacherSocketId === teacherSocketId && currentMonitorRequestId === monitorRequestId;
     const size = notebookImageSize(videoEl.videoWidth, videoEl.videoHeight, getCurrentPaperAspect(), getOrderedCornersFromClicks());
     if (!size) return;
     const frame = document.createElement("canvas");
     frame.width = size.width;
     frame.height = size.height;
-    drawCorrectedFrameToCanvas(frame);
+    if (!drawCorrectedFrameToCanvas(frame)) return;
     const blob = await encodeNotebookImage(frame);
-    if (viewMode !== monitoringMode || currentTeacherSocketId !== teacherSocketId ||
-        currentMonitorRequestId !== monitorRequestId || currentStream !== notebookStream) return;
-
+    if (!stillSharing()) return;
     if (boardApi.enabled) {
-      const result = await boardApi.saveNotebookMonitorImage({ classCode: currentClassCode, blob });
-      if (currentStream !== notebookStream) return;
+      const result = await boardApi.saveNotebookMonitorImage({ classCode: currentClassCode, blob, stillSharing });
+      if (!stillSharing()) return;
       notebookImagePath = result.imagePath;
       notebookImageVersion = result.version;
     } else {

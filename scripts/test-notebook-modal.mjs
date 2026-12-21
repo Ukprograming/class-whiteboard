@@ -99,7 +99,7 @@ await assert.rejects(api.api.saveNotebookMonitorImage({classCode:"class",blob}),
 const sent = [], frames = [], saved = [];
 let finishEncoding = null, finishUpload = null;
 const s = vm.createContext({crypto, console, notebookImageSize,
-  currentClassCode:"class",nickname:"student",viewMode:"notebook",currentStream:{},
+  currentClassCode:"class",nickname:"student",viewMode:"notebook",currentStream:{},notebookSharing:false,notebookShareGeneration:0,
   currentTeacherSocketId:null,currentMonitorRequestId:null,
   videoEl:{videoWidth:1920,videoHeight:1080}, getCurrentPaperAspect:()=>297/210,
   getOrderedCornersFromClicks:()=>null,
@@ -116,12 +116,21 @@ vm.runInContext(slice(studentSource,"async function sendScreenUpdate(","// す�
 await s.sendScreenUpdate("teacher","one"); assert.equal(saved.length,0);
 s.currentTeacherSocketId="teacher";s.currentMonitorRequestId="one";
 await s.sendScreenUpdate("teacher","one");
+assert.equal(frames.length,0,"no image capture before explicit sharing");
+s.notebookSharing=true;
+await s.sendScreenUpdate("teacher","one");
 assert.equal(frames[0].height,1920);assert(frames[0].width>1300);
 assert.equal(saved.length,1); assert.equal(sent[0].notebookImagePath,imagePath); assert.equal(sent[0].dataUrl,undefined);
 finishEncoding=true;
 const encoding=s.sendScreenUpdate("teacher","one");
 s.currentMonitorRequestId="two";finishEncoding();await encoding;
 assert.equal(saved.length,1,"closed/switched while encoding: do not upload");assert.equal(sent.length,1);
+finishEncoding=true;
+const paused=s.sendScreenUpdate("teacher","two");
+s.notebookSharing=false; s.notebookShareGeneration++;
+s.notebookSharing=true; s.notebookShareGeneration++;
+finishEncoding(); await paused;
+assert.equal(saved.length,1,"a frame encoded before stopping cannot be uploaded after resuming");
 finishEncoding=null;finishUpload=true;
 const uploading=s.sendScreenUpdate("teacher","two");
 while(typeof finishUpload !== "function") await Promise.resolve();
@@ -141,7 +150,7 @@ const t=vm.createContext({console,modalImageLoadSequence:0,
   modalImageViewportKey:"",modalImageElement:null,
   setModalImageLayerMode(){},updateModalRestoreFeedbackButton(){},fitModalImageViewport(){},
   isCurrentMonitorResponse:(id,request)=>id===t.currentMonitoringStudentSocketId && request===t.currentModalMonitorRequestId,
-  studentTileRegistry:{selectedSocketId:()=>t.currentMonitoringStudentSocketId,receiveThumbnail:()=>false},
+  studentTileRegistry:{notebookPaused:()=>false,selectedSocketId:()=>t.currentMonitoringStudentSocketId,receiveThumbnail:()=>false},
   document:{createElement:()=>({getContext:()=>null})},
   boardApi:{loadNotebookMonitorImage:()=>new Promise((resolve,reject)=>pending.push({resolve,reject}))},
   URL:{createObjectURL:()=>`blob:${images.length}`,revokeObjectURL:url=>revoked.push(url)},
@@ -182,8 +191,9 @@ Object.assign(t, {
   currentClassCode: "class", currentMonitoringStudentSocketId: null,
   latestBoardDataByStudent: {}, modalHasInitialBoardData: false,
   modalTitle: { textContent: "", dataset: {} },
-  modalBackdrop: { style: {}, classList: { add() {} } },
-  modalCanvas: null, modalChatInput: null, statusLabel: null,
+  modalCloseBtn:null, studentViewContainer:{}, modalBackdrop: { style: {}, classList: { add() {} } },
+  modalCanvas: null, modalChatInput: {value:"",focus(){}}, statusLabel: null,
+  setModalBoardLoadState(state) { t.modalBoardLoadState = state; },
   closeModalToolMenu() {}, destroyModalBoard() {}, clearModalImageViewport() {},
   clearPendingTeacherSync() {}, updateStudentModalNavigation() {},
   updateModalChatTargetLabel() {}, renderModalChatMessagesForTarget() {},
@@ -205,7 +215,9 @@ assert.equal(t.modalTitle.textContent, "生徒A さんの画面");
 await updateTitle("whiteboard");
 assert.equal(t.modalTitle.textContent, "生徒A さんの画面（ホワイトボードモード）");
 const aliceRequest = t.currentModalMonitorRequestId;
+t.modalChatInput.value = "生徒Aにのみ送る";
 t.startMonitoringStudent("bob", "生徒B");
+assert.equal(t.modalChatInput.value, "", "unsent feedback cannot be carried over to the next student");
 assert.equal(t.modalTitle.textContent, "生徒B さんの画面");
 for (const [mode, label] of [["whiteboard", "ホワイトボード"], ["notebook", "ノート提出"], ["screen", "画面共有"]]) {
   await updateTitle(mode);
@@ -213,6 +225,12 @@ for (const [mode, label] of [["whiteboard", "ホワイトボード"], ["notebook
 }
 await updateTitle("whiteboard", "alice", aliceRequest);
 assert.equal(t.modalTitle.textContent, "生徒B さんの画面（画面共有モード）", "late updates cannot change the selected name");
+t.modalShowingSavedFeedback = true;
+const priorRequest = t.currentModalMonitorRequestId;
+await updateTitle("whiteboard");
+assert.equal(t.modalShowingSavedFeedback, false);
+assert.equal(t.modalTitle.textContent, "生徒B さんの画面（ホワイトボードモード）");
+assert.notEqual(t.currentModalMonitorRequestId, priorRequest, "request a fresh board after returning from image mode without a snapshot");
 t.currentMonitoringStudentSocketId = null; // Closed; the same title element is reused.
 t.startMonitoringStudent("alice", "生徒A");
 await updateTitle("notebook");

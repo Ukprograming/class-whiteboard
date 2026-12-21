@@ -214,15 +214,15 @@ try {
       presenceEventsPerSecond.set(bucket, (presenceEventsPerSecond.get(bucket) || 0) + 1);
     }
     const peakPresenceEvents = Math.max(...presenceEventsPerSecond.values());
-    // Teacher joins only the four class-wide channels up front. Each active
+    // Teacher joins presence, announcements and the teacher inbox. Each active
     // student's private channel is joined lazily after that student's Presence
     // entry appears, instead of subscribing the entire roster before ready.
-    const initialChannelJoins = Array.from({ length: 4 }, (_, index) => index * 80);
+    const initialChannelJoins = [0, 80, 160];
     for (const delayMs of studentDelays) {
-      for (const channelOffsetMs of [0, 80, 160, 240]) {
+      for (const channelOffsetMs of [0, 80, 160]) {
         initialChannelJoins.push(delayMs + channelOffsetMs);
       }
-      initialChannelJoins.push(delayMs + 320);
+      initialChannelJoins.push(delayMs + 240);
     }
     const channelJoinsPerSecond = new Map();
     for (const delayMs of initialChannelJoins) {
@@ -386,7 +386,7 @@ const localOnlyEvents = new Set([
   "leave-class",
 ]);
 const roleEventBlocks = Array.from(
-  realtimeApiSource.matchAll(/(?:TEACHER|STUDENT|SHARED)_REALTIME_EVENTS = new Set\(\[([\s\S]*?)\]\)/g)
+  realtimeApiSource.matchAll(/(?:TEACHER|STUDENT)_REALTIME_EVENTS = new Set\(\[([\s\S]*?)\]\)/g)
 );
 const roleMappedEvents = new Set(roleEventBlocks.flatMap((block) =>
   Array.from(block[1].matchAll(/"([^"]+)"/g), (match) => match[1])
@@ -441,7 +441,6 @@ if (realtimeApiSource.includes(".httpSend(")) {
 const secureRealtimeContracts = [
   "supabase.channel(`class:${classCode}:presence`",
   "supabase.channel(`class:${classCode}:announcements`",
-  "supabase.channel(`class:${classCode}:shared`",
   "`class:${classCode}:student:${membership.studentRecordId}`",
   "TEACHER_STUDENT_EVENTS.has(eventName)",
   "resolveTargetStudentRecordId(payload)",
@@ -738,7 +737,7 @@ if (notebookCaptureStart < 0 || notebookCaptureEnd <= notebookCaptureStart) {
 } else {
   const notebookSessionContracts = [
     "if (!currentClassCode || !nickname)",
-    "sendWhiteboardThumbnail();",
+    "startNotebookPreviewLoop();",
   ];
   const missingNotebookSessionContracts = notebookSessionContracts.filter(
     (contract) => !notebookCaptureSource.includes(contract)
@@ -759,7 +758,7 @@ const notebookTileContracts = [
   [studentSource, 'mode: "notebook"'],
   [studentSource, 'const cornerSelectionCanvas = document.getElementById("cornerSelectionCanvas")'],
   [studentSource, 'resetPerspectiveBtn?.addEventListener("click", resetPerspectiveCorrection)'],
-  [studentSource, "renderPerspectiveCorrection(srcCanvas, targetCanvas, sourcePoints)"],
+  [studentSource, "renderPerspectiveCorrection(srcCanvas, targetCanvas, points)"],
   [teacherSource, "studentTileRegistry.receiveThumbnail(socketId, { nickname, dataUrl, mode, viewport })"],
   [teacherSource, "latestThumbnails[socketId].mode = currentMode"],
   [teacherSource, "studentNameMap[studentSocketId] = nickname"],
@@ -781,7 +780,7 @@ const communicationIntervalContracts = [
   [appConfigSource, "monitoringIntervalMs: 3000"],
   [studentSource, "Number(runtimeConfig.thumbnailIntervalMs) || 5000"],
   [studentSource, "Number(runtimeConfig.monitoringIntervalMs) || 3000"],
-  [studentSource, "if (cornersLocked) {"],
+  [studentSource, "if (active) sendWhiteboardThumbnail();"],
   [studentSource, "minIntervalMs: CAPTURE_INTERVAL_MS"],
   [studentSource, "jitteredInterval(MONITORING_INTERVAL_MS, 500)"],
   [studentSource, "send: transmitWhiteboardThumbnail"],
@@ -891,12 +890,10 @@ for (const [filePath, htmlSource] of [
     }
   }
 }
-if (!/videoEl\.onloadedmetadata\s*=\s*\(\)\s*=>\s*\{[\s\S]*?sendWhiteboardThumbnail\(\);[\s\S]*?\};/.test(notebookCaptureSource)) {
-  console.error("Notebook camera start must request a rate-limited thumbnail.");
-  ok = false;
-}
-if (!/if \(cornersLocked\) \{[\s\S]*?sendWhiteboardThumbnail\(\);[\s\S]*?\}/.test(notebookCaptureSource)) {
-  console.error("Completed perspective correction must send an immediate thumbnail.");
+if (notebookCaptureSource.includes("sendWhiteboardThumbnail();") ||
+    !studentSource.includes("if (!notebookSharing || !currentStream") ||
+    !studentSource.includes("notebookShareGeneration === shareGeneration")) {
+  console.error("Camera and corner selection must remain private until sharing is explicitly enabled.");
   ok = false;
 }
 
@@ -1031,7 +1028,10 @@ if (editSelectionVersionedSources.some(([source, minimum]) =>
 }
 
 const sharedSupabaseImport = "./supabase-api.js?v=monitor-sync-20260819&realtime-scale=20260902&realtime-duplex=20260824&session-recovery=20260824&student-delete=20260826&forms=20260830&assignments=20260831&history-delete=20260904&auth-singleton=20260904&mode-presence=20260905&auth-load=20260905";
-if (![teacherSource, studentSource, formApiSource].every(source => source.includes(sharedSupabaseImport))) {
+const clientUrls = [teacherSource, studentSource, formApiSource].map(source =>
+  source.match(/from "(\.\/supabase-api\.js\?[^"]+)"/)?.[1]
+);
+if (!clientUrls.every(url => url?.startsWith(sharedSupabaseImport) && url === clientUrls[0])) {
   console.error("Authenticated pages must share one versioned Supabase client module URL.");
   ok = false;
 }
@@ -1068,8 +1068,6 @@ const databaseSecurityContracts = [
   '"class teachers can write realtime announcements"',
   '"class students can read realtime student inbox"',
   '"class teachers can write realtime student inbox"',
-  "shared_boards_one_active_per_class_idx",
-  "finalize_shared_board_snapshot",
   "grant update (display_name) on public.profiles to authenticated",
   "students_login_id_safe_format",
   "copy_board_to_class_atomic",

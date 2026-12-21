@@ -12,6 +12,5 @@ window.CLASS_WHITEBOARD_CONFIG = {
   freeTierMode: true,
   thumbnailIntervalMs: 5000,
   monitoringIntervalMs: 3000,
-  sharedBoardSnapshotIntervalMs: 60000,
   maxRealtimePayloadBytes: 180000,
 };

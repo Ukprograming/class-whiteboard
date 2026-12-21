@@ -29,10 +29,11 @@ const ICON_ALIASES = {
   grid_view: "layout-grid",
   group: "users-round",
   groups: "users-round",
-  group_off: "users-round",
+  group_off: "ungroup",
+  lock_open: "lock-open",
   note_add: "file-text",
   hourglass_top: "timer",
-  group_work: "users-round",
+  group_work: "group",
   image: "image",
   ink_eraser: "eraser",
   ink_highlighter: "highlighter",
@@ -62,6 +63,9 @@ const ICON_ALIASES = {
 };
 
 const LUCIDE_ICONS = {
+  "lock-open": `<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>`,
+  group: `<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 3"/><rect x="7" y="7" width="6" height="6" rx="1"/><path d="M13 11h4v6h-6v-4"/>`,
+  ungroup: `<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/><path d="M15 4h5v5M4 15v5h5"/>`,
   "laser-pointer": `<path d="m4 17 8-8 3 3-8 8H4Z"/><path d="m16 8 2-2M13 5V2M19 11h3M18 3l1-1"/><circle cx="15" cy="8" r="1"/>`,
   "align-center": `<path d="M17 12H7"/><path d="M19 18H5"/><path d="M21 6H3"/>`,
   "align-left": `<path d="M15 12H3"/><path d="M17 18H3"/><path d="M21 6H3"/>`,

@@ -69,10 +69,6 @@ const STUDENT_REALTIME_EVENTS = new Set([
   "student-teacher-action-ack",
 ]);
 const TEACHER_INBOX_EVENTS = new Set(STUDENT_REALTIME_EVENTS);
-const SHARED_REALTIME_EVENTS = new Set([
-  "shared-board-action",
-  "shared-board-snapshot",
-]);
 const ORDERED_RETRY_EVENTS = new Set([
   "student-whiteboard-action",
   "teacher-whiteboard-action",
@@ -254,7 +250,6 @@ function createSupabaseRealtimeBridge() {
     nickname: "",
     presenceChannel: null,
     announcementChannel: null,
-    sharedChannel: null,
     teacherInboxChannel: null,
     studentInboxChannel: null,
     studentOutboxChannels: new Map(),
@@ -349,7 +344,9 @@ function createSupabaseRealtimeBridge() {
       case "student-mode-change":
         {
           const nextMode = payload.mode || state.mode;
-          const modeChanged = nextMode !== state.mode;
+          const sharing = nextMode === "notebook" && payload.notebookSharing === true;
+          const modeChanged = nextMode !== state.mode || sharing !== state.notebookSharing;
+          state.notebookSharing = sharing;
           state.mode = nextMode;
           if (modeChanged) scheduleModePresenceSync();
         }
@@ -584,7 +581,10 @@ function createSupabaseRealtimeBridge() {
     state.studentRecordId = membership.studentRecordId;
     state.studentIdByLoginId = membership.studentIdByLoginId;
     state.nickname = nickname;
-    if (role === "student") state.mode = String(payload.mode || "whiteboard");
+    if (role === "student") {
+      state.mode = String(payload.mode || "whiteboard");
+      state.notebookSharing = state.mode === "notebook" && payload.notebookSharing === true;
+    }
     state.online = false;
 
     const presenceChannel = supabase.channel(`class:${classCode}:presence`, {
@@ -594,12 +594,6 @@ function createSupabaseRealtimeBridge() {
       },
     });
     const announcementChannel = supabase.channel(`class:${classCode}:announcements`, {
-      config: {
-        private: privateChannels,
-        broadcast: { self: false, ack: true },
-      },
-    });
-    const sharedChannel = supabase.channel(`class:${classCode}:shared`, {
       config: {
         private: privateChannels,
         broadcast: { self: false, ack: true },
@@ -623,7 +617,6 @@ function createSupabaseRealtimeBridge() {
       : null;
     state.presenceChannel = presenceChannel;
     state.announcementChannel = announcementChannel;
-    state.sharedChannel = sharedChannel;
     state.teacherInboxChannel = teacherInboxChannel;
     state.studentInboxChannel = studentInboxChannel;
 
@@ -645,11 +638,6 @@ function createSupabaseRealtimeBridge() {
       "broadcast",
       { event: "socket-event" },
       ({ payload: eventPayload }) => handleRemoteEvent(eventPayload, "announcement")
-    );
-    sharedChannel.on(
-      "broadcast",
-      { event: "socket-event" },
-      ({ payload: eventPayload }) => handleRemoteEvent(eventPayload, "shared")
     );
 
     if (role === "teacher") {
@@ -685,8 +673,6 @@ function createSupabaseRealtimeBridge() {
         if (presenceReady === false || state.presenceChannel !== presenceChannel) return false;
         await subscribeChannel(announcementChannel, "Announcement channel");
         if (state.announcementChannel !== announcementChannel) return false;
-        await subscribeChannel(sharedChannel, "Shared-board channel");
-        if (state.sharedChannel !== sharedChannel) return false;
         if (role === "teacher") {
           await subscribeChannel(teacherInboxChannel, "Teacher inbox");
         } else if (studentInboxChannel) {
@@ -702,7 +688,6 @@ function createSupabaseRealtimeBridge() {
         if (
           state.presenceChannel !== presenceChannel ||
           state.announcementChannel !== announcementChannel ||
-          state.sharedChannel !== sharedChannel ||
           state.teacherInboxChannel !== teacherInboxChannel ||
           state.studentInboxChannel !== studentInboxChannel
         ) {
@@ -751,7 +736,6 @@ function createSupabaseRealtimeBridge() {
     const channels = [
       state.presenceChannel,
       state.announcementChannel,
-      state.sharedChannel,
       state.teacherInboxChannel,
       state.studentInboxChannel,
       ...state.studentOutboxChannels.values(),
@@ -759,7 +743,6 @@ function createSupabaseRealtimeBridge() {
     if (!channels.length) return;
     state.presenceChannel = null;
     state.announcementChannel = null;
-    state.sharedChannel = null;
     state.teacherInboxChannel = null;
     state.studentInboxChannel = null;
     state.studentOutboxChannels = new Map();
@@ -787,6 +770,7 @@ function createSupabaseRealtimeBridge() {
       studentId: state.role === "student" ? state.nickname : "",
       studentRecordId: state.role === "student" ? state.studentRecordId : "",
       mode: state.mode || "whiteboard",
+      notebookSharing: state.notebookSharing,
       onlineAt: new Date().toISOString(),
     });
   }
@@ -872,7 +856,6 @@ function createSupabaseRealtimeBridge() {
       }
     }
     const isTeacherInboxEvent = TEACHER_INBOX_EVENTS.has(eventName);
-    const isSharedEvent = SHARED_REALTIME_EVENTS.has(eventName);
     const isAnnouncementEvent = TEACHER_ANNOUNCEMENT_EVENTS.has(eventName);
     const isStudentInboxEvent = TEACHER_STUDENT_EVENTS.has(eventName);
     let targetChannel = null;
@@ -880,8 +863,6 @@ function createSupabaseRealtimeBridge() {
     try {
       if (isTeacherInboxEvent && state.role === "student") {
         targetChannel = state.studentInboxChannel;
-      } else if (isSharedEvent && (state.role === "teacher" || state.role === "student")) {
-        targetChannel = state.sharedChannel;
       } else if (isAnnouncementEvent && state.role === "teacher") {
         targetChannel = state.announcementChannel;
       } else if (isStudentInboxEvent && state.role === "teacher") {
@@ -965,9 +946,7 @@ function createSupabaseRealtimeBridge() {
         state.role === "student" &&
         TEACHER_STUDENT_EVENTS.has(eventName)) ||
       (source === "announcement" &&
-        TEACHER_ANNOUNCEMENT_EVENTS.has(eventName)) ||
-      (source === "shared" &&
-        SHARED_REALTIME_EVENTS.has(eventName));
+        TEACHER_ANNOUNCEMENT_EVENTS.has(eventName));
     if (!sourceAllowed) {
       console.warn(`[realtime] rejected ${eventName || "unknown"} on ${source || "unknown"} topic.`);
       return;
@@ -1085,14 +1064,6 @@ function createSupabaseRealtimeBridge() {
         });
         break;
       }
-      case "shared-board-action":
-      case "shared-board-snapshot":
-        dispatch(eventName, {
-          ...payload,
-          socketId: message.senderSocketId,
-          nickname: message.senderNickname,
-        });
-        break;
       default:
         dispatch(eventName, payload);
     }
@@ -1167,14 +1138,6 @@ function createSupabaseRealtimeBridge() {
         if (payload.studentId && payload.studentId !== state.nickname) return;
         dispatch("setHighQualityMode", { enabled: !!payload.enabled });
         break;
-      case "shared-board-action":
-      case "shared-board-snapshot":
-        dispatch(eventName, {
-          ...payload,
-          socketId: message.senderSocketId,
-          nickname: message.senderNickname,
-        });
-        break;
       default:
         dispatch(eventName, payload);
     }
@@ -1226,6 +1189,7 @@ function getStudentPresenceList(presenceState, studentIdByLoginId = new Map()) {
           studentIdByLoginId.get(normalizeStudentLoginId(nickname)) ||
           "",
         mode: item.mode || "whiteboard",
+        notebookSharing: item.notebookSharing,
       });
     });
   return Array.from(studentsBySocketId.values());
@@ -1569,7 +1533,11 @@ export const assignmentApi = {
         },
         () => onChange?.()
       )
-      .subscribe();
+      .subscribe((status) => {
+        // Reconcile changes between the initial fetch and subscription, and
+        // changes missed while this assignment channel was disconnected.
+        if (status === "SUBSCRIBED") onChange?.();
+      });
     return () => {
       void supabase.removeChannel(channel);
     };
@@ -2011,11 +1979,10 @@ export const boardApi = {
     let existingAssignmentSubmittedAt = null;
     let existingSnapshotPath = null;
     let existingSourceBoardId = null;
-    let existingSharedBoardId = null;
     if (payload.fileId) {
       let metadataQuery = supabase
         .from("board_files")
-        .select("distribution_id, assignment_submitted_at, snapshot_path, source_board_id, shared_board_id")
+        .select("distribution_id, assignment_submitted_at, snapshot_path, source_board_id")
         .eq("id", payload.fileId)
         .limit(1);
       metadataQuery = applyOwnerFilter(metadataQuery, owner);
@@ -2025,7 +1992,6 @@ export const boardApi = {
       existingAssignmentSubmittedAt = existingFile?.assignment_submitted_at || null;
       existingSnapshotPath = existingFile?.snapshot_path || null;
       existingSourceBoardId = existingFile?.source_board_id || null;
-      existingSharedBoardId = existingFile?.shared_board_id || null;
     }
     const folderPath = normalizeFolderPath(payload.folderPath);
     const fileName = String(payload.fileName || "").trim();
@@ -2073,7 +2039,6 @@ export const boardApi = {
       snapshot_path: snapshotPath,
       thumbnail_path: null,
       source_board_id: existingSourceBoardId,
-      shared_board_id: existingSharedBoardId,
       distribution_id: existingDistributionId,
       assignment_submitted_at: existingAssignmentSubmittedAt,
       size_bytes: blob.size,
@@ -2145,6 +2110,7 @@ export const boardApi = {
     }
     // One replaceable object per student/class keeps monitoring storage bounded.
     const imagePath = `students/${owner.studentId}/realtime/${owner.classId}-notebook.jpg`;
+    if (payload.stillSharing && !payload.stillSharing()) return null;
     const upload = await supabase.storage.from(STORAGE_BUCKET).upload(imagePath, payload.blob, {
       contentType: "image/jpeg", cacheControl: "0", upsert: true,
     });
@@ -2210,129 +2176,6 @@ export const boardApi = {
       );
     if (download.error) throw download.error;
     return hydrateBoardAssets(JSON.parse(await download.data.text()));
-  },
-
-  async saveSharedBoardSnapshot(payload) {
-    assertSupabase();
-    const owner = await resolveOwner({
-      ...payload,
-      role: "teacher",
-    });
-    if (owner.ownerKind !== "teacher") {
-      throw new Error("Teacher login is required.");
-    }
-
-    const sharedBoardId = payload.sharedBoardId || crypto.randomUUID();
-    const title = String(payload.title || "Shared board").trim();
-    const active = payload.active !== false;
-    const sourceBoardId = payload.sourceBoardId || null;
-    const snapshotPath = `shared/${sharedBoardId}/snapshot.json`;
-
-    if (!payload.sharedBoardId) {
-      // Create an inactive staging row first so Storage RLS can authorize the
-      // shared/{id}/ path without interrupting the currently active board.
-      const { error: insertError } = await supabase
-        .from("shared_boards")
-        .insert({
-          id: sharedBoardId,
-          class_id: owner.classId,
-          teacher_id: owner.teacherId,
-          source_board_id: sourceBoardId,
-          title,
-          current_snapshot_path: null,
-          active: false,
-        });
-      if (insertError) throw insertError;
-    }
-
-    const boardData = payload.boardData || {};
-    const assetReferences = await externalizeBoardAssets(boardData, snapshotPath);
-    const boardJson = JSON.stringify(boardData);
-    const blob = new Blob([boardJson], { type: "application/json" });
-    const upload = await supabase.storage
-      .from(STORAGE_BUCKET)
-      .upload(snapshotPath, blob, {
-        contentType: "application/json",
-        upsert: true,
-      });
-    if (upload.error) throw upload.error;
-    const { data, error } = await supabase
-      .rpc("finalize_shared_board_snapshot", {
-        p_shared_board_id: sharedBoardId,
-        p_class_id: owner.classId,
-        p_title: title,
-        p_source_board_id: sourceBoardId,
-        p_snapshot_path: snapshotPath,
-        p_active: active,
-      })
-      .single();
-    if (error) throw error;
-
-    return {
-      ok: true,
-      sharedBoardId: data.shared_board_id,
-      title: data.board_title,
-      active,
-      updatedAt: data.board_updated_at,
-      sizeBytes: blob.size,
-      assetReferences,
-    };
-  },
-
-  async stopSharedBoard(payload) {
-    assertSupabase();
-    const owner = await resolveOwner({
-      ...payload,
-      role: "teacher",
-    });
-    if (!payload.sharedBoardId) {
-      return { ok: true };
-    }
-
-    const { error } = await supabase
-      .from("shared_boards")
-      .update({
-        active: false,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", payload.sharedBoardId)
-      .eq("class_id", owner.classId);
-    if (error) throw error;
-    return { ok: true };
-  },
-
-  async getActiveSharedBoard(payload) {
-    assertSupabase();
-    const klass = await getClassByCode(payload.classCode);
-    const { data, error } = await supabase
-      .from("shared_boards")
-      .select("id, title, current_snapshot_path, updated_at")
-      .eq("class_id", klass.id)
-      .eq("active", true)
-      .order("updated_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (error) throw error;
-    if (!data) return { ok: true, sharedBoard: null };
-
-    let boardData = null;
-    if (data.current_snapshot_path) {
-      const download = await supabase.storage
-        .from(STORAGE_BUCKET)
-        .download(data.current_snapshot_path);
-      if (download.error) throw download.error;
-      boardData = await hydrateBoardAssets(JSON.parse(await download.data.text()));
-    }
-
-    return {
-      ok: true,
-      sharedBoard: {
-        sharedBoardId: data.id,
-        title: data.title,
-        updatedAt: data.updated_at,
-        boardData,
-      },
-    };
   },
 };
 
