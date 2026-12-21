@@ -1,4 +1,5 @@
 import { recordDiagnostic } from "./diagnostics.mjs?v=monitor-recovery-20260929";
+import { copyLibraryItems } from "./library-transfer.mjs";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.110.2";
 import { assertMediaSize, RESUMABLE_UPLOAD_THRESHOLD } from "./media-limits.mjs?v=media-upload-20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
 import { uploadResumable } from "./resumable-upload.mjs?v=media-upload-20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
@@ -1853,7 +1854,7 @@ async function performImmutableBoardAssetUpload(path, blob, mimeType, fileName =
   return true;
 }
 
-async function externalizeBoardAssets(boardData, snapshotPath, assetPrefix = boardAssetPrefix(snapshotPath), uploadedPaths = []) {
+async function externalizeBoardAssets(boardData, snapshotPath, assetPrefix = boardAssetPrefix(snapshotPath), uploadedPaths = [], keepObjectUrls = true) {
   const prefix = assetPrefix;
   const references = [];
   // Fail before any upload when a restored/older board contains oversized media.
@@ -1900,7 +1901,7 @@ async function externalizeBoardAssets(boardData, snapshotPath, assetPrefix = boa
     const assetPath = `${prefix}/${record.assetKey}.${assetExtension(mimeType)}`;
     const created = await uploadImmutableBoardAsset(assetPath, blob, mimeType, record.fileName || "メディア");
     if (created) uploadedPaths.push(assetPath);
-    const objectUrl = currentObjectUrl || URL.createObjectURL(blob);
+    const objectUrl = currentObjectUrl || (keepObjectUrls ? URL.createObjectURL(blob) : null);
 
     record.assetPath = assetPath;
     record.assetMimeType = mimeType;

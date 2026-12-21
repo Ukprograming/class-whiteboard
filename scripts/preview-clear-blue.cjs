@@ -3,6 +3,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const previewLibrary = require('./preview-class-library.cjs');
 const root = path.resolve(__dirname, '../public');
 const api = `
 export const supabaseEnabled = true;
@@ -14,11 +15,12 @@ const classes=['物理基礎','数学Ⅱ','英語コミュニケーション','�
 }));
 const names=['青木 陽菜','伊藤 健','加藤 凛','佐藤 葵','鈴木 蓮','田中 美咲','中村 悠','山本 翔'];
 const roster=names.map((display_name,i)=>({display_name,student_login_id:String(i+1).padStart(2,'0'),id:'student-'+(i+1),active:true}));
-const files=['運動と力','斜面の実験','波の重ね合わせ','自由落下','水平投射'].map((fileName,i)=>({
- fileName,fileId:String(i),folderPath:['力学/運動','実験レポート','波動','力学/運動','力学/運動'][i],lastUpdated:'2026-12-'+(21-i*2)+'T10:24:00'
+const files=['運動と力','斜面の実験','波の重ね合わせ','自由落下','水平投射','速度と時間','斜面上の運動','波の基本'].map((fileName,i)=>({
+ fileName,fileId:String(i),sample:i%5,folderPath:['力学/運動','実験レポート','波動','力学/運動','力学/運動'][i]||'',
+ lastUpdated:'2026-12-'+String(21-i*2).padStart(2,'0')+'T10:24:00'
 }));
 function page(file) {
- const i=Number(file.fileId), points=Array.from({length:70},(_,n)=>({x:100+n*9,y:[370-n*3,375-n*2,275-85*Math.sin(n*.18),380-n*n*.05,150+n*n*.05][i]}));
+ const i=file.sample, points=Array.from({length:70},(_,n)=>({x:100+n*9,y:[370-n*3,375-n*2,275-85*Math.sin(n*.18),380-n*n*.05,150+n*n*.05][i]}));
  return {objects:[{id:"title",kind:"text",text:file.fileName,x:76,y:32,width:630,height:100,fontSize:47,bold:true,color:"#192e52"},
  {id:"note",kind:"sticky",text:['速さの変化','測定結果','振幅と周期','落下距離','初速度'][i],x:162,y:139,width:160,height:65,fontSize:22,fill:i%2?'#d7f4ff':'#fef3c7'}],
  strokes:[{id:1,points,color:['#192e52','#087f82','#246bf2','#cf5858','#206cbe'][i],width:4},
@@ -36,8 +38,7 @@ export const authApi = {
 };
 export const getStudentLoginHints=()=>[];
 export const boardApi={enabled:true,hydrateDraftAssets:async boardData=>({boardData,failedAssetPaths:[]}),
- listLibrary:async p=>p.classCode==='DEMO'?files:[], previewPage:async f=>page(f),
- loadBoard:async p=>({ok:true,...p,fileName:files[p.fileId].fileName,boardData:page(files[p.fileId])}),
+ ...(${previewLibrary})(files,page),
  listFolders:async()=>({ok:true,folders:[{id:'demo-folder',name:'理科の授業'}]}),
  listBoards:async()=>({ok:true,files:[]}),
  saveBoard:async payload=>({ok:true,fileId:'demo-board',fileName:payload.fileName,assetReferences:[]})};
