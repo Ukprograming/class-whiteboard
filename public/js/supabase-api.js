@@ -1657,21 +1657,6 @@ function normalizeFolderPath(value) {
     .replace(/\/{2,}/g, "/");
 }
 
-function uniqueFolderRows(files) {
-  const paths = new Map();
-  for (const file of files || []) {
-    const folderPath = normalizeFolderPath(file.folder_path);
-    if (!folderPath) continue;
-    const parts = folderPath.split("/");
-    let current = "";
-    for (const part of parts) {
-      current = current ? `${current}/${part}` : part;
-      paths.set(current, { path: current, name: part });
-    }
-  }
-  return Array.from(paths.values()).sort((a, b) => a.path.localeCompare(b.path));
-}
-
 function applyOwnerFilter(query, owner) {
   if (owner.ownerKind === "teacher") {
     return query.eq("owner_kind", "teacher").eq("teacher_id", owner.teacherId);
@@ -1737,7 +1722,7 @@ function assetExtension(mimeType) {
 }
 
 function boardAssetPrefix(snapshotPath) {
-  return String(snapshotPath || "").replace(/\.json$/i, "") + "/assets";
+  return String(snapshotPath || "").replace(/(?:\/revisions\/[0-9a-f-]+)?\.json$/i, "") + "/assets";
 }
 
 function isAllowedBoardAssetPath(path) {
@@ -1857,6 +1842,7 @@ async function performImmutableBoardAssetUpload(path, blob, mimeType, fileName =
 async function externalizeBoardAssets(boardData, snapshotPath, assetPrefix = boardAssetPrefix(snapshotPath), uploadedPaths = [], keepObjectUrls = true) {
   const prefix = assetPrefix;
   const references = [];
+  const copied = keepObjectUrls ? null : new Map();
   // Fail before any upload when a restored/older board contains oversized media.
   for (const { record } of collectBoardAssetRecords(boardData)) {
     if (["video", "audio"].includes(record.kind) && Number(record.assetSizeBytes) > 0) {
@@ -1870,6 +1856,13 @@ async function externalizeBoardAssets(boardData, snapshotPath, assetPrefix = boa
     const targetPrefix = `${prefix}/`;
     const currentPath = String(record.assetPath || "").trim();
     const currentObjectUrl = record[objectUrlField] || "";
+
+    // A repeated diagram or background uses the same copied asset on every page.
+    if (currentPath && copied?.has(currentPath)) {
+      Object.assign(record, copied.get(currentPath));
+      delete record[embeddedField];
+      continue;
+    }
 
     if (
       currentPath.startsWith(targetPrefix) &&
@@ -1906,6 +1899,7 @@ async function externalizeBoardAssets(boardData, snapshotPath, assetPrefix = boa
     record.assetPath = assetPath;
     record.assetMimeType = mimeType;
     record.assetSizeBytes = blob.size;
+    if (currentPath) copied?.set(currentPath, { assetPath, assetMimeType: mimeType, assetSizeBytes: blob.size });
     delete record[embeddedField];
     delete record.imageObjectUrl;
     delete record.videoObjectUrl;
@@ -1967,35 +1961,329 @@ async function hydrateBoardAssets(boardData, options = {}) {
   return boardData;
 }
 
+function libraryError(error) {
+  if (error?.code === "23505") return new Error("同じ名前の項目があります。別の名前を入力してください。");
+  if (error?.code === "40001") return new Error("保存先が変更されました。一覧を更新して確認してください。");
+  if (error?.code === "42501") return new Error("このクラスまたはファイルを操作する権限がありません。");
+  if (["P0001", "P0002", "22023"].includes(error?.code)) return new Error(error.message);
+  return error;
+}
+
+function libraryItem(row, folder) {
+  const parent = normalizeFolderPath(row.folder_path);
+  const common = {
+    createdAt: row.created_at, lastUpdated: row.updated_at, favorite: !!row.is_favorite,
+    pinned: !!row.is_pinned, trashedAt: row.trashed_at || null, trashRoot: row.trash_root_id || null,
+  };
+  if (folder) {
+    return {
+      ...common, folderId: row.id, name: row.name, color: row.color || null,
+      path: parent ? parent + "/" + row.name : row.name,
+    };
+  }
+  return {
+    ...common, fileId: row.id, fileName: row.name, folderPath: parent,
+    snapshotPath: row.snapshot_path, sizeBytes: row.size_bytes, lastOpenedAt: row.last_opened_at || null,
+    distributionId: row.distribution_id || null,
+  };
+}
+
+async function libraryRows(owner, folder, includeTrash = false, parent = null) {
+  // Never download snapshots just to enumerate folders or search file names.
+  const common = "id,name,folder_path,created_at,updated_at,is_favorite,is_pinned,trashed_at,trash_root_id";
+  const fields = common + (folder ? ",color" : ",snapshot_path,size_bytes,last_opened_at,distribution_id");
+  const rows = [];
+  const size = 200;
+  for (;;) {
+    let query = supabase.from(folder ? "board_folders" : "board_files")
+      .select(fields).eq("class_id", owner.classId);
+    if (!includeTrash) query = query.is("trashed_at", null);
+    if (parent !== null) query = query.eq("folder_path", parent);
+    const { data, error } = await applyOwnerFilter(query, owner)
+      .order("updated_at", { ascending: false }).order("id")
+      .range(rows.length, rows.length + size - 1);
+    if (error) throw libraryError(error);
+    rows.push(...data.map(row => libraryItem(row, folder)));
+    if (data.length < size) return rows;
+  }
+}
+
+async function readLibraryRows(owner, includeTrash = false) {
+  const [files, folders] = await Promise.all([
+    libraryRows(owner, false, includeTrash), libraryRows(owner, true, includeTrash),
+  ]);
+  return { files, folders };
+}
+
+async function mutateLibrary(owner, actions) {
+  if (actions.length > 1000) throw new Error("一度に操作できる項目は1,000件までです。");
+  const { data, error } = await supabase.rpc("library_mutate", {
+    p_class_id: owner.classId, p_student_id: owner.studentId, p_actions: actions,
+  });
+  if (error) throw libraryError(error);
+  return data.map((row, i) => libraryItem(row, actions[i].kind === "folder"));
+}
+
+function libraryActions(action, items, options) {
+  if (action === "mkdir") {
+    const parts = normalizeFolderPath(options.path).split("/");
+    const name = parts.pop();
+    return [{ op: "mkdir", kind: "folder", name, folder_path: parts.join("/"), color: options.color }];
+  }
+  const op = { rename: "move", move: "move", trash: "trash", restore: "restore", delete: "purge", update: "meta", open: "open" }[action];
+  if (!op || !items.length) throw new Error("操作する項目を選んでください。");
+  return items.map((item, index) => {
+    const row = { op, kind: item.folderId ? "folder" : "file", id: item.folderId || item.fileId };
+    if (["move", "trash", "restore", "purge"].includes(op)) {
+      row.expected_name = item.folderId ? item.name : item.fileName;
+      row.expected_folder_path = item.folderId ? item.path.split("/").slice(0, -1).join("/") : item.folderPath;
+    }
+    if (op === "move" || op === "restore") {
+      const folder = options.folderPaths?.[index] ?? options.folderPath;
+      const name = options.names?.[index] ?? options.name;
+      if (folder !== undefined) row.folder_path = normalizeFolderPath(folder);
+      if (name !== undefined) {
+        row.name = String(name).trim();
+        if (/\.json$/i.test(item.fileName) && !/\.json$/i.test(row.name)) row.name += ".json";
+      }
+    }
+    if (op === "meta") {
+      if (options.favorite !== undefined) row.is_favorite = !!options.favorite;
+      if (options.pinned !== undefined) row.is_pinned = !!options.pinned;
+      if (options.color !== undefined && item.folderId) row.color = options.color || null;
+    }
+    return row;
+  });
+}
+
+async function downloadBoardSnapshot(path) {
+  if (!path) throw new Error("保存内容がありません。");
+  const { data, error } = await supabase.storage.from(STORAGE_BUCKET).download(path);
+  if (error) throw error;
+  const snapshot = JSON.parse(await data.text());
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
+    throw new Error("ファイルの保存形式を確認できませんでした。");
+  }
+  return snapshot;
+}
+
+async function copyBoardSnapshot(source) {
+  const boardData = await downloadBoardSnapshot(source.snapshotPath);
+  const prefix = boardAssetPrefix(source.snapshotPath) + "/";
+  const keys = new Map();
+  for (const { record, embeddedField, objectUrlField } of collectBoardAssetRecords(boardData)) {
+    // Never dereference a stored client URL when copying. Read authorized
+    // Storage paths or embedded data and use fresh keys even on overwrite.
+    delete record[objectUrlField];
+    if (record[embeddedField]?.startsWith("data:")) {
+      delete record.assetPath;
+      record.assetKey = crypto.randomUUID();
+    } else if (record.assetPath) {
+      if (!isAllowedBoardAssetPath(record.assetPath) || !record.assetPath.startsWith(prefix) ||
+          record.assetPath.slice(prefix.length).includes("/")) {
+        throw new Error("コピー元以外のメディアが含まれています。");
+      }
+      if (!keys.has(record.assetPath)) keys.set(record.assetPath, crypto.randomUUID());
+      record.assetKey = keys.get(record.assetPath);
+    }
+  }
+  return boardData;
+}
+
+// A copied board is a new independent file. Existing editor saves follow
+// library moves and renames unless the user explicitly edits the save dialog.
+const editorRevisions = new Map();
+async function saveOwnedBoard(owner, payload) {
+  const fileId = payload.fileId || crypto.randomUUID();
+  let folderPath = normalizeFolderPath(payload.folderPath);
+  let fileName = String(payload.fileName || "").trim();
+  let existingDistributionId = null;
+  let existingAssignmentSubmittedAt = null;
+  let existingSnapshotPath = null;
+  let existingSourceBoardId = null;
+  let expectedName, expectedFolder;
+  if (payload.fileId) {
+    let metadataQuery = supabase
+      .from("board_files")
+      .select("name,folder_path,trashed_at,distribution_id,assignment_submitted_at,snapshot_path,source_board_id")
+      .eq("class_id", owner.classId)
+      .eq("id", payload.fileId)
+      .limit(1);
+    metadataQuery = applyOwnerFilter(metadataQuery, owner);
+    const { data: existingFile, error: metadataError } = await metadataQuery.maybeSingle();
+    if (metadataError) throw metadataError;
+    if (!existingFile || existingFile.trashed_at) {
+      throw new Error("保存先が見つかりません。ゴミ箱を確認するか、別名で保存してください。");
+    }
+    expectedName = existingFile.name;
+    expectedFolder = existingFile.folder_path;
+    const expectedRevision = payload.copy ? payload.expectedSnapshotPath : editorRevisions.get(fileId);
+    if ((expectedRevision && existingFile.snapshot_path !== expectedRevision) ||
+        (payload.copy && (expectedName !== fileName || expectedFolder !== folderPath || existingFile.distribution_id))) {
+      throw new Error("保存先が変更されました。別名で保存するか、一覧を更新して確認してください。");
+    }
+    if (!payload.fromDialog) {
+      folderPath = expectedFolder ?? folderPath;
+      fileName = expectedName ?? fileName;
+    }
+    existingDistributionId = existingFile?.distribution_id || null;
+    existingAssignmentSubmittedAt = existingFile?.assignment_submitted_at || null;
+    existingSnapshotPath = existingFile?.snapshot_path || null;
+    existingSourceBoardId = existingFile?.source_board_id || null;
+  }
+  const ownerRoot = owner.ownerKind === "teacher"
+    ? `teachers/${owner.teacherId}/${fileId}`
+    : `students/${owner.studentId}/${fileId}`;
+  const revisionId = crypto.randomUUID();
+  const snapshotPath = `${ownerRoot}/revisions/${revisionId}.json`;
+  const boardData = payload.boardData || {};
+  const uploadedPaths = [];
+  let assetReferences;
+  try {
+    assetReferences = await externalizeBoardAssets(boardData, snapshotPath, `${ownerRoot}/assets`, uploadedPaths, !payload.copy);
+  } catch (error) {
+    if (uploadedPaths.length) {
+      await queueUnusedUploads(uploadedPaths);
+    }
+    throw error;
+  }
+  const boardJson = JSON.stringify(boardData);
+  const blob = new Blob([boardJson], { type: "application/json" });
+
+  const upload = await supabase.storage
+    .from(STORAGE_BUCKET)
+    .upload(snapshotPath, blob, {
+      contentType: "application/json",
+      cacheControl: "31536000",
+      upsert: false,
+    });
+
+  if (upload.error) {
+    if (uploadedPaths.length) {
+      await queueUnusedUploads(uploadedPaths);
+    }
+    throw upload.error;
+  }
+  const row = {
+    id: fileId,
+    expected_name: expectedName,
+    expected_folder_path: expectedFolder,
+    owner_kind: owner.ownerKind,
+    teacher_id: owner.teacherId,
+    student_id: owner.studentId,
+    class_id: owner.classId,
+    folder_path: folderPath,
+    name: fileName,
+    snapshot_path: snapshotPath,
+    thumbnail_path: null,
+    source_board_id: existingSourceBoardId,
+    distribution_id: existingDistributionId,
+    assignment_submitted_at: existingAssignmentSubmittedAt,
+    size_bytes: blob.size,
+    updated_at: new Date().toISOString(),
+  };
+
+  const { data, error } = await supabase.rpc("commit_board_file_revision", {
+    p_row: row,
+    p_expected_snapshot_path: existingSnapshotPath,
+    p_asset_paths: assetReferences.map((asset) => asset.assetPath).filter(Boolean),
+  }).single();
+
+  if (error) {
+    await queueUnusedUploads([snapshotPath, ...uploadedPaths]);
+    throw libraryError(error);
+  }
+
+  if (!payload.copy) editorRevisions.set(fileId, snapshotPath);
+  if (!payload.copy && owner.ownerKind === "teacher") {
+    void callFunction("process-storage-cleanup", { limit: 25 }).catch(() => {});
+  }
+
+  return {
+    ok: true,
+    mode: payload.fileId ? "update" : "create",
+    fileId: data.id,
+    fileName: data.name,
+    folderPath: data.folder_path ?? folderPath,
+    snapshotPath,
+    distributionId: data.distribution_id || null,
+    assignmentSubmittedAt: data.assignment_submitted_at || null,
+    assetReferences,
+    message: payload.fileId ? "Saved changes." : "Saved board.",
+  };
+}
+
+async function queueUnusedUploads(paths) {
+  // enqueue_owned_board_cleanup accepts at most 100 paths per call.
+  for (let i = 0; i < paths.length; i += 100) {
+    try { await supabase.rpc("enqueue_owned_board_cleanup", { p_paths: paths.slice(i, i + 100) }); }
+    catch { /* Keep the original save error. The regular cleanup worker also checks stale uploads. */ }
+  }
+}
+
 export const boardApi = {
   enabled: supabaseEnabled,
 
   async listLibrary(payload) {
+    return libraryRows(await resolveOwner(payload), false);
+  },
+
+  async readLibrary(payload) {
     const owner = await resolveOwner(payload);
-    const files = [];
-    // Fetch metadata only. Snapshot downloads are limited to visible cards.
-    const size = 200;
-    for (;;) {
-      const query = supabase.from("board_files")
-        .select("id,name,folder_path,updated_at,snapshot_path")
-        .eq("class_id", owner.classId)
-        .order("updated_at", { ascending: false }).order("id")
-        .range(files.length, files.length + size - 1);
-      const { data, error } = await applyOwnerFilter(query, owner);
-      if (error) throw error;
-      files.push(...data.map(row => ({
-        fileId: row.id, fileName: row.name, folderPath: normalizeFolderPath(row.folder_path),
-        lastUpdated: row.updated_at, snapshotPath: row.snapshot_path,
-      })));
-      if (data.length < size) return files;
+    const data = await readLibraryRows(owner, true);
+    // Fallback if no scheduled database or cleanup worker is configured.
+    // The database decides expiry by its clock and checks ownership again.
+    const cutoff = Date.now() - 30 * 86400000;
+    const expired = item => item.trashedAt && Date.parse(item.trashedAt) <= cutoff;
+    if ((data.files.some(expired) || data.folders.some(expired)) &&
+        (await getSessionOrThrow()).user.app_metadata?.role === owner.ownerKind) {
+      await mutateLibrary(owner, []);
+      return readLibraryRows(owner, true);
     }
+    return data;
+  },
+
+  async manageLibrary(payload, action, items, options = {}) {
+    const owner = await resolveOwner(payload);
+    const results = await mutateLibrary(owner, libraryActions(action, items, options));
+    return action === "delete" ? [] : results;
+  },
+
+  async copyLibrary(payload, items, target, options = {}) {
+    const session = await getSessionOrThrow();
+    const role = session.user.app_metadata?.role;
+    if (role !== payload.role || role !== target.role || !["teacher", "student"].includes(role)) {
+      throw new Error("自分のファイルだけをコピーできます。");
+    }
+    const sameScope = payload.classCode === target.classCode && payload.studentId === target.studentId &&
+      payload.nickname === target.nickname;
+    const sourceOwner = resolveOwner(payload);
+    const [from, to] = await Promise.all([sourceOwner, sameScope ? sourceOwner : resolveOwner(target)]);
+    const same = from.classId === to.classId && from.studentId === to.studentId;
+    const sourceRows = readLibraryRows(from);
+    const [source, destination] = await Promise.all([sourceRows, same ? sourceRows : readLibraryRows(to)]);
+    const result = await copyLibraryItems({
+      source, destination, items, folderPath: normalizeFolderPath(target.folderPath), options,
+      async mkdir(dir, name, color) {
+        const [created] = await mutateLibrary(to, [{ op: "mkdir", kind: "folder", folder_path: dir, name, color }]);
+        return created;
+      },
+      async save(file, folderPath, fileName, existing) {
+        const boardData = await copyBoardSnapshot(file);
+        return saveOwnedBoard(to, {
+          fileId: existing?.fileId, fileName, folderPath, boardData,
+          copy: true, expectedSnapshotPath: existing?.snapshotPath,
+        });
+      },
+    });
+    if (role === "teacher" && result.copied) {
+      void callFunction("process-storage-cleanup", { limit: 25 }).catch(() => {});
+    }
+    return result;
   },
 
   async previewPage(file) {
-    if (!file.snapshotPath) throw new Error("保存内容がありません。");
-    const { data, error } = await supabase.storage.from(STORAGE_BUCKET).download(file.snapshotPath);
-    if (error) throw error;
-    const snapshot = JSON.parse(await data.text());
+    const snapshot = await downloadBoardSnapshot(file.snapshotPath);
     const page = snapshot.pages?.[0]?.boardData || snapshot;
     // Never fetch audio/video streams or pages past the cover for a thumbnail.
     page.objects = (page.objects || []).filter(obj => !["audio", "video", "timer"].includes(obj.kind));
@@ -2008,172 +2296,41 @@ export const boardApi = {
   },
 
   async listFolders(payload) {
-    assertSupabase();
-    const owner = await resolveOwner(payload);
-    let query = supabase
-      .from("board_files")
-      .select("folder_path")
-      .eq("class_id", owner.classId);
-
-    query = applyOwnerFilter(query, owner);
-
-    const { data, error } = await query;
-    if (error) throw error;
-    return { ok: true, folders: uniqueFolderRows(data) };
+    const folders = await libraryRows(await resolveOwner(payload), true);
+    return { ok: true, folders: folders.sort((a,b) => a.path.localeCompare(b.path, "ja", { numeric: true })) };
   },
 
   async listBoards(payload) {
-    assertSupabase();
-    const owner = await resolveOwner(payload);
-    let query = supabase
-      .from("board_files")
-      .select("id, name, folder_path, updated_at")
-      .eq("class_id", owner.classId)
-      .eq("folder_path", normalizeFolderPath(payload.folderPath))
-      .order("updated_at", { ascending: false });
-
-    query = applyOwnerFilter(query, owner);
-
-    const { data, error } = await query;
-    if (error) throw error;
-
-    return {
-      ok: true,
-      files: (data || []).map((file) => ({
-        fileId: file.id,
-        fileName: file.name,
-        folderPath: file.folder_path,
-        lastUpdated: file.updated_at,
-      })),
-    };
+    const files = await libraryRows(await resolveOwner(payload), false, false, normalizeFolderPath(payload.folderPath));
+    return { ok: true, files };
   },
 
   async saveBoard(payload) {
-    assertSupabase();
-    const owner = await resolveOwner(payload);
-    const fileId = payload.fileId || crypto.randomUUID();
-    let existingDistributionId = null;
-    let existingAssignmentSubmittedAt = null;
-    let existingSnapshotPath = null;
-    let existingSourceBoardId = null;
-    if (payload.fileId) {
-      let metadataQuery = supabase
-        .from("board_files")
-        .select("distribution_id, assignment_submitted_at, snapshot_path, source_board_id")
-        .eq("id", payload.fileId)
-        .limit(1);
-      metadataQuery = applyOwnerFilter(metadataQuery, owner);
-      const { data: existingFile, error: metadataError } = await metadataQuery.maybeSingle();
-      if (metadataError) throw metadataError;
-      existingDistributionId = existingFile?.distribution_id || null;
-      existingAssignmentSubmittedAt = existingFile?.assignment_submitted_at || null;
-      existingSnapshotPath = existingFile?.snapshot_path || null;
-      existingSourceBoardId = existingFile?.source_board_id || null;
-    }
-    const folderPath = normalizeFolderPath(payload.folderPath);
-    const fileName = String(payload.fileName || "").trim();
-    const ownerRoot = owner.ownerKind === "teacher"
-      ? `teachers/${owner.teacherId}/${fileId}`
-      : `students/${owner.studentId}/${fileId}`;
-    const revisionId = crypto.randomUUID();
-    const snapshotPath = `${ownerRoot}/revisions/${revisionId}.json`;
-    const boardData = payload.boardData || {};
-    const uploadedPaths = [];
-    let assetReferences;
-    try {
-      assetReferences = await externalizeBoardAssets(boardData, snapshotPath, `${ownerRoot}/assets`, uploadedPaths);
-    } catch (error) {
-      if (uploadedPaths.length) {
-        await supabase.rpc("enqueue_owned_board_cleanup", { p_paths: uploadedPaths }).catch(() => {});
-      }
-      throw error;
-    }
-    const boardJson = JSON.stringify(boardData);
-    const blob = new Blob([boardJson], { type: "application/json" });
-
-    const upload = await supabase.storage
-      .from(STORAGE_BUCKET)
-      .upload(snapshotPath, blob, {
-        contentType: "application/json",
-        cacheControl: "31536000",
-        upsert: false,
-      });
-
-    if (upload.error) {
-      if (uploadedPaths.length) {
-        await supabase.rpc("enqueue_owned_board_cleanup", { p_paths: uploadedPaths }).catch(() => {});
-      }
-      throw upload.error;
-    }
-    const row = {
-      id: fileId,
-      owner_kind: owner.ownerKind,
-      teacher_id: owner.teacherId,
-      student_id: owner.studentId,
-      class_id: owner.classId,
-      folder_path: folderPath,
-      name: fileName,
-      snapshot_path: snapshotPath,
-      thumbnail_path: null,
-      source_board_id: existingSourceBoardId,
-      distribution_id: existingDistributionId,
-      assignment_submitted_at: existingAssignmentSubmittedAt,
-      size_bytes: blob.size,
-      updated_at: new Date().toISOString(),
-    };
-
-    const { data, error } = await supabase.rpc("commit_board_file_revision", {
-      p_row: row,
-      p_expected_snapshot_path: existingSnapshotPath,
-      p_asset_paths: assetReferences.map((asset) => asset.assetPath).filter(Boolean),
-    }).single();
-
-    if (error) {
-      await supabase.rpc("enqueue_owned_board_cleanup", { p_paths: [snapshotPath, ...uploadedPaths] }).catch(() => {});
-      throw error;
-    }
-
-    if (owner.ownerKind === "teacher") {
-      void callFunction("process-storage-cleanup", { limit: 25 }).catch(() => {});
-    }
-
-    return {
-      ok: true,
-      mode: payload.fileId ? "update" : "create",
-      fileId: data.id,
-      fileName: data.name,
-      distributionId: data.distribution_id || null,
-      assignmentSubmittedAt: data.assignment_submitted_at || null,
-      assetReferences,
-      message: payload.fileId ? "Saved changes." : "Saved board.",
-    };
+    return saveOwnedBoard(await resolveOwner(payload), payload);
   },
 
   async loadBoard(payload) {
-    assertSupabase();
     const owner = await resolveOwner(payload);
     let query = supabase
       .from("board_files")
-      .select("id, name, snapshot_path")
+      .select("id, name, folder_path, snapshot_path")
       .eq("class_id", owner.classId)
       .eq("id", payload.fileId)
+      .is("trashed_at", null)
       .limit(1);
 
     query = applyOwnerFilter(query, owner);
     const { data, error } = await query.maybeSingle();
     if (error) throw error;
-    if (!data || !data.snapshot_path) throw new Error("Board file not found.");
+    if (!data || !data.snapshot_path) throw new Error("ファイルが見つかりません。ゴミ箱を確認してください。");
 
-    const download = await supabase.storage
-      .from(STORAGE_BUCKET)
-      .download(data.snapshot_path);
-    if (download.error) throw download.error;
-
-    const boardData = await hydrateBoardAssets(JSON.parse(await download.data.text()));
+    const boardData = await hydrateBoardAssets(await downloadBoardSnapshot(data.snapshot_path));
+    editorRevisions.set(data.id, data.snapshot_path);
     return {
       ok: true,
       fileId: data.id,
       fileName: data.name,
+      folderPath: normalizeFolderPath(data.folder_path),
       boardData,
     };
   },

@@ -10,14 +10,14 @@ import {
   createRealtimeBridge,
   getStudentLoginHints,
   supabaseEnabled,
-} from "./supabase-api.js?v=monitor-sync-20260819&realtime-scale=20260902&realtime-duplex=20260824&session-recovery=20260824&student-delete=20260826&forms=20260830&assignments=20260831&history-delete=20260904&auth-singleton=20260904&mode-presence=20260905&auth-load=20260905&media-background=20260910&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&management-delete=20260928&monitor-recovery=20260929&notebook-modal=20261023&individual-boards=20261221&classroom-ui=20261221&library=20261221";
+} from "./supabase-api.js?v=monitor-sync-20260819&realtime-scale=20260902&realtime-duplex=20260824&session-recovery=20260824&student-delete=20260826&forms=20260830&assignments=20260831&history-delete=20260904&auth-singleton=20260904&mode-presence=20260905&auth-load=20260905&media-background=20260910&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&management-delete=20260928&monitor-recovery=20260929&notebook-modal=20261023&individual-boards=20261221&classroom-ui=20261221&library=20261221-files1";
 import { jitteredInterval } from "./realtime-load-control.js?v=realtime-scale-20260824&burst-control=20260905&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
-import { initStudentForms } from "./student-forms.js?v=forms-20260830&form-history=20260831&form-images=20260901&history-delete=20260904&auth-singleton=20260904&auth-load=20260905&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&individual-boards=20261221&classroom-ui=20261221&library=20261221";
+import { initStudentForms } from "./student-forms.js?v=forms-20260830&form-history=20260831&form-images=20260901&history-delete=20260904&auth-singleton=20260904&auth-load=20260905&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&individual-boards=20261221&classroom-ui=20261221&library=20261221-files1";
 import { replaceMaterialIcons } from "./ui-icons.js?v=forms-20260830b&assignments=20260831&camera-tool=20260902b&media-file=20260904&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&redo-login=20260917&clear-blue=20260917&classroom-ui=20261221";
 import { chooseNewestStudentDraft } from "./student-draft-utils.mjs?v=draft-recovery-20260912&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
 
 // 共通ホワイトボード UI 初期化
-import { createClassLibrary } from "./class-library.mjs?v=20261221";
+import { createClassLibrary } from "./class-library.mjs?v=20261221-files1";
 const whiteboard = initBoardUI();
 let studentLibrary;
 
@@ -912,6 +912,22 @@ async function showStudentClasses(account) {
     },
     open: file => studentLoadBoardInternal(file.folderPath, file.fileId, { silent: true }),
     create: folder => createNewStudentBoard(folder),
+    accountId: account.session?.user?.id,
+    currentId: () => currentBoardFileId,
+    syncBoard(index, originalId) {
+      if (!originalId || (currentBoardFileId && currentBoardFileId !== originalId)) return;
+      const file = index.byKey.get("f:" + originalId);
+      if (file && !file.trashedAt) {
+        currentBoardFileId = file.fileId;
+        currentBoardFileName = file.fileName.replace(/\.json$/i,"");
+        lastUsedFolderPath = file.folderPath || "";
+      } else {
+        // Retain any open content as a draft without reviving a deleted file on save.
+        currentBoardFileId = null;
+        currentBoardFileName = lastUsedFolderPath = "";
+      }
+      scheduleStudentDraftSave();
+    },
     boardMode: showStudentWhiteboard,
   });
   await studentLibrary.home();
@@ -1403,6 +1419,7 @@ async function studentSaveBoardInternal(folderPath, fileName, overwriteFileId, o
     const payload = {
       action: "saveBoard",
       role: "student",
+      fromDialog: !!options.fromDialog,
       classCode: currentClassCode,
       nickname,
       folderPath: (folderPath || "").trim(),
@@ -1464,7 +1481,7 @@ async function studentSaveBoardInternal(folderPath, fileName, overwriteFileId, o
       currentBoardFileName = finalFileName;
     }
 
-    lastUsedFolderPath = (folderPath || "").trim();
+    lastUsedFolderPath = (json.folderPath ?? folderPath ?? "").trim();
 
 
     // ★ 保存が成功したので「保存済み」としてフラグをリセット
@@ -1493,7 +1510,7 @@ async function studentSaveBoardInternal(folderPath, fileName, overwriteFileId, o
   } catch (err) {
     console.error(err);
     if (!silent) alert(generation === studentBoardGeneration
-      ? "ホワイトボードの保存に失敗しました。"
+      ? "ホワイトボードの保存に失敗しました。" + (err?.message || "")
       : "切り替え前のホワイトボードを保存できませんでした。");
     return false;
   } finally {
@@ -1555,7 +1572,7 @@ async function studentLoadBoardInternal(folderPath, fileId, options = {}) {
       return;
     }
 
-    replaceStudentBoard(json.boardData, json.fileId || fileId, json.fileName, folderPath);
+    replaceStudentBoard(json.boardData, json.fileId || fileId, json.fileName, json.folderPath ?? folderPath);
     if (!options.silent) alert("ホワイトボードを読み込みました。");
     closeBoardDialog();
     return true;
@@ -1580,8 +1597,10 @@ async function onClickSaveConfirm() {
   const fileName = fileNameInput ? fileNameInput.value.trim() : "";
 
   // ★ 既存ファイルを選んでいれば boardDialogSelectedFileId が入っているので、それを渡す
+  if (boardDialogSelectedFileId && boardDialogSelectedFileId !== currentBoardFileId &&
+      !window.confirm("選択したファイルの内容を上書きしますか？")) return;
   const afterSave = boardDialogAfterSave;
-  const saved = await studentSaveBoardInternal(folderPath, fileName, boardDialogSelectedFileId);
+  const saved = await studentSaveBoardInternal(folderPath, fileName, boardDialogSelectedFileId, { fromDialog: true });
   if (saved && afterSave) await afterSave();
 }
 

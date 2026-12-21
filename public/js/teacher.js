@@ -2,7 +2,7 @@
 import { initBoardUI } from "./board-ui.js?v=tool-settings-20260818c&draw-style=20260824&highlighter-settings=20260824&png-stamps=20260824&modal-tool-scope=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&forms=20260830b&youtube=20260831b&camera-tool=20260902b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&insert-auto-select=20260905&zoom-step=20260909&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911b&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&independent-controls=20260918&laser=20260922&compact-pages=20260923&shape-recognition=20260924c&stamp-refresh=20260924&monitor-recovery=20260929&camera-layout=20260930&individual-boards=20261221&classroom-ui=20261221&library=20261221";
 import { Whiteboard } from "./whiteboard.js?v=tool-settings-20260818c&draw-style=20260824&modal-highlighter-width=20260824&asset-lifecycle=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&youtube=20260831b&multi-select=20260901b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&laser=20260922&shape-recognition=20260924c&arrow-tip=20260924&stamp-refresh=20260924&monitor-recovery=20260929&individual-boards=20261221&classroom-ui=20261221&library=20261221";
 import { renderStampPalette } from "./stamps.js?v=png-reaction-stamps-20260824&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&stamp-refresh=20260924";
-import { assignmentApi, authApi, boardApi, createRealtimeBridge, managementApi, supabaseEnabled } from "./supabase-api.js?v=monitor-sync-20260819&realtime-scale=20260902&realtime-duplex=20260824&session-recovery=20260824&student-delete=20260826&forms=20260830&assignments=20260831&history-delete=20260904&auth-singleton=20260904&mode-presence=20260905&auth-load=20260905&media-background=20260910&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&management-delete=20260928&monitor-recovery=20260929&notebook-modal=20261023&individual-boards=20261221&classroom-ui=20261221&library=20261221";
+import { assignmentApi, authApi, boardApi, createRealtimeBridge, managementApi, supabaseEnabled } from "./supabase-api.js?v=monitor-sync-20260819&realtime-scale=20260902&realtime-duplex=20260824&session-recovery=20260824&student-delete=20260826&forms=20260830&assignments=20260831&history-delete=20260904&auth-singleton=20260904&mode-presence=20260905&auth-load=20260905&media-background=20260910&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&management-delete=20260928&monitor-recovery=20260929&notebook-modal=20261023&individual-boards=20261221&classroom-ui=20261221&library=20261221-files1";
 import {
   canAcceptTeacherBoardSnapshot,
   isMatchingMonitorRequest,
@@ -15,7 +15,7 @@ import {
   saveTeacherClassHints,
   setSelectedTeacherClass,
 } from "./teacher-class-storage.js?v=teacher-auth-split-20260712&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&management-delete=20260928";
-import { initTeacherForms } from "./teacher-forms.js?v=forms-20260830b&form-privacy=20260831&form-excel-history=20260831&form-images=20260901&history-delete=20260904&auth-singleton=20260904&auth-load=20260905&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&individual-boards=20261221&classroom-ui=20261221&library=20261221";
+import { initTeacherForms } from "./teacher-forms.js?v=forms-20260830b&form-privacy=20260831&form-excel-history=20260831&form-images=20260901&history-delete=20260904&auth-singleton=20260904&auth-load=20260905&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&individual-boards=20261221&classroom-ui=20261221&library=20261221-files1";
 import { replaceMaterialIcons } from "./ui-icons.js?v=forms-20260830b&assignments=20260831&camera-tool=20260902b&media-file=20260904&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&redo-login=20260917&clear-blue=20260917&classroom-ui=20261221";
 import { mergeAssignmentBoardRows } from "./assignment-utils.mjs?v=assignment-board-id-20260901&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
 import {
@@ -28,7 +28,7 @@ import {
   normalizeTeacherDraftIdentity,
 } from "./teacher-draft-store.mjs?v=teacher-draft-recovery-20260915&draft-recovery=20260915&management-delete=20260928";
 import { initManagementDeletion } from "./management-deletion.js?v=20260928";
-import { createClassLibrary } from "./class-library.mjs?v=20261221";
+import { createClassLibrary } from "./class-library.mjs?v=20261221-files1";
 
 async function requireSupabaseTeacher() {
   if (!supabaseEnabled) return null;
@@ -831,6 +831,23 @@ async function autoJoinClassFromSession() {
       },
       open: (file, student) => teacherLoadBoardInternal(file.folderPath, file.fileId, { student, silent: true }),
       create: folder => createNewTeacherBoard(folder),
+      accountId: authenticatedTeacherId,
+      currentId: () => currentBoardFileId,
+      syncBoard(index, originalId) {
+        if (!originalId || currentBoardOwnerKind !== "teacher") return;
+        if (currentBoardFileId && currentBoardFileId !== originalId) return;
+        const file = index.byKey.get("f:" + originalId);
+        if (file && !file.trashedAt) {
+          currentBoardFileId = file.fileId;
+          currentBoardFileName = file.fileName.replace(/\.json$/i,"");
+          lastUsedFolderPath = file.folderPath || "";
+        } else {
+          // Retain any open content as a draft without reviving a deleted file on save.
+          currentBoardFileId = null;
+          currentBoardFileName = lastUsedFolderPath = "";
+        }
+        scheduleTeacherDraftSave();
+      },
       boardMode: () => setTeacherViewMode("whiteboard"),
     });
     await teacherLibrary.home();
@@ -1517,6 +1534,7 @@ async function teacherSaveBoardInternal(folderPath, fileName, overwriteFileId, o
     const payload = {
       action: "saveBoard",
       role: isStudentScope ? "student" : "teacher",
+      fromDialog: !!options.fromDialog,
       classCode: currentClassCode,
       folderPath: (folderPath || "").trim(),
       fileName: finalFileName,
@@ -1589,7 +1607,7 @@ async function teacherSaveBoardInternal(folderPath, fileName, overwriteFileId, o
     currentBoardOwnerKind = isStudentScope ? "student" : "teacher";
     currentBoardOwnerStudentId = isStudentScope ? nickname.toLowerCase() : "";
 
-    lastUsedFolderPath = (folderPath || "").trim();
+    lastUsedFolderPath = (json.folderPath ?? folderPath ?? "").trim();
 
     // ★ ここで「保存済み」にする（dirty フラグをリセット）
     const savedCurrentRevision = typeof teacherBoard.markSaved === "function"
@@ -1707,7 +1725,7 @@ async function teacherLoadBoardInternal(folderPath, fileId, options = {}) {
       fileName: json.fileName || "",
       ownerKind: payload.role,
       ownerStudentId: payload.nickname,
-      folderPath: payload.folderPath,
+      folderPath: json.folderPath ?? payload.folderPath,
     });
     closeBoardDialog();
     if (!options.silent) alert("ホワイトボードを読み込みました。");
@@ -1749,6 +1767,8 @@ async function onClickSaveConfirm() {
   const fileName = fileNameInput ? fileNameInput.value.trim() : "";
 
   // 既存ファイルを選択していれば boardDialogSelectedFileId に入っている
+  if (boardDialogSelectedFileId && boardDialogSelectedFileId !== currentBoardFileId &&
+      !window.confirm("選択したファイルの内容を上書きしますか？")) return;
   const afterSave = boardDialogAfterSave;
   const saved = await teacherSaveBoardInternal(folderPath, fileName, boardDialogSelectedFileId, { fromDialog: true });
   if (saved && afterSave) await afterSave();
@@ -2036,6 +2056,7 @@ async function distributeCurrentBoardToClass(title, distributionKind) {
     if (tracksCurrentTeacherFile) {
       currentBoardFileId = savedSource.fileId;
       currentBoardFileName = String(savedSource.fileName || sourceFileName).replace(/\.json$/i, "");
+      lastUsedFolderPath = savedSource.folderPath ?? savePayload.folderPath;
       currentBoardOwnerKind = "teacher";
       currentBoardOwnerStudentId = "";
       const savedCurrentRevision = teacherBoard.markSaved?.(saveRevision);

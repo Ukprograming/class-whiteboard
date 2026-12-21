@@ -23,29 +23,40 @@ module.exports = function previewLibrary(samples, render) {
     if (saved) return JSON.parse(saved);
     const rows = p.classCode === "DEMO"
       ? samples.map(f => ({ createdAt: f.lastUpdated, sizeBytes: 2048, ...f })) : [];
+    if (p.role === "student" && rows.length) rows.at(-1).distributionId = "fixture-assignment";
     for (const file of [...rows]) addFolder(rows, file.folderPath);
     commit(p, rows);
     return rows;
   }
-  function children(rows, item) {
-    return item.folderId ? rows.filter(r => !r.trashedAt && parent(r) === item.path) : [];
-  }
   function subtree(rows, item) {
-    return [item, ...children(rows, item).flatMap(child => subtree(rows, child))];
+    return item.folderId ? [item, ...rows.filter(r => !r.trashedAt &&
+      (parent(r) === item.path || parent(r).startsWith(item.path + "/")))] : [item];
   }
   function lookup(rows, folder, label) {
     return rows.find(r => !r.trashedAt && parent(r) === folder && name(r) === label);
   }
+  const catalogue = rows => ({ files: rows.filter(r => r.fileId), folders: rows.filter(r => r.folderId) });
   return {
-    async readLibrary(p) {
-      const rows = read(p);
-      return { files: rows.filter(r => r.fileId), folders: rows.filter(r => r.folderId) };
-    },
+    async readLibrary(p) { return catalogue(read(p)); },
     async listLibrary(p) { return read(p).filter(r => r.fileId && !r.trashedAt); },
-    async previewPage(file) { return render(file); },
+    async listFolders(p) { return { ok: true, folders: read(p).filter(r => r.folderId && !r.trashedAt) }; },
+    async listBoards(p) { return { ok: true, files: read(p).filter(r => r.fileId && !r.trashedAt && r.folderPath === p.folderPath) }; },
+    async previewPage(file) { return file.boardData?.pages?.[0]?.boardData || file.boardData || render(file); },
     async loadBoard(p) {
       const file = read(p).find(f => f.fileId === p.fileId && !f.trashedAt);
-      return { ok: true, ...p, fileName: file.fileName, boardData: render(file) };
+      return { ok: true, ...file, boardData: file.boardData || render(file) };
+    },
+    async saveBoard(p) {
+      const rows = read(p);
+      const file = rows.find(r => r.fileId && r.fileId === p.fileId) ||
+        { ...fresh(), fileId: crypto.randomUUID(), fileName: p.fileName, folderPath: p.folderPath };
+      if (!rows.includes(file)) {
+        addFolder(rows, p.folderPath);
+        rows.push(file);
+      }
+      Object.assign(file, { boardData: p.boardData, lastUpdated: now() });
+      commit(p, rows);
+      return { ok: true, ...file, assetReferences: [] };
     },
     async manageLibrary(p, action, items, options = {}) {
       let rows = read(p);
@@ -55,26 +66,29 @@ module.exports = function previewLibrary(samples, render) {
         if (!folder) throw new Error("同名のフォルダーがあります。");
         result.push(folder);
       }
-      for (const request of items) {
+      for (const [index,request] of items.entries()) {
         const item = rows.find(r => id(r) === id(request));
         if (!item) throw new Error("対象が見つかりません。");
         if (action === "update") Object.assign(item, options);
         else if (action === "open") item.lastOpenedAt = now();
         else if (action === "trash") {
           for (const r of subtree(rows, item)) Object.assign(r, { trashedAt: now(), trashRoot: id(item) });
-        } else if (action === "restore") {
-          for (const r of rows.filter(r => r.trashRoot === id(item))) Object.assign(r, { trashedAt: null, trashRoot: null });
         } else if (action === "delete") {
           rows = rows.filter(r => r.trashRoot !== id(item));
           continue;
-        } else if (action === "rename" || action === "move") {
-          const dir = action === "move" ? options.folderPath : parent(item);
-          const label = action === "rename" ? options.name : name(item);
+        } else if (["rename", "move", "restore"].includes(action)) {
+          const dir = options.folderPaths?.[index] ?? options.folderPath ?? parent(item);
+          const label = options.names?.[index] ?? options.name ?? name(item);
           const existing = lookup(rows, dir, label);
           if (existing && existing !== item) throw new Error("同じ名前の項目があります。");
+          const group = action === "restore" ? rows.filter(r => r.trashRoot === id(item)) : subtree(rows, item);
+          if (action === "restore") {
+            addFolder(rows, dir);
+            for (const r of group) Object.assign(r, { trashedAt: null, trashRoot: null });
+          }
           if (item.folderId) {
             const path = join(dir, label);
-            for (const child of subtree(rows, item).slice(1)) {
+            for (const child of group.filter(r => r !== item)) {
               const field = child.folderId ? "path" : "folderPath";
               child[field] = path + child[field].slice(item.path.length);
             }
@@ -87,42 +101,26 @@ module.exports = function previewLibrary(samples, render) {
       return result;
     },
     async copyLibrary(p, items, target, options = {}) {
-      const source = read(p), dest = read(target);
-      const result = { copied: 0, skipped: 0, cancelled: false };
-      const total = items.reduce((n, item) => n + subtree(source, item).length, 0);
-      async function copy(item, dir) {
-        if (result.cancelled) return;
-        let label = name(item);
-        const existing = lookup(dest, dir, label);
-        if (existing) {
-          const choice = id(item) === id(existing) ? "rename" :
-            await options.onConflict?.({ name: label, path: dir }) || options.conflict || "rename";
-          if (choice === "cancel") { result.cancelled = true; return; }
-          if (choice === "skip") { result.skipped++; return; }
-          if (choice === "rename") {
-            let index = 1;
-            label = name(item) + " のコピー";
-            while (lookup(dest, dir, label)) label = name(item) + " のコピー (" + (++index) + ")";
-          } else if (existing.fileId) dest.splice(dest.indexOf(existing), 1);
-        }
-        if (item.folderId) {
-          const path = join(dir, label);
-          addFolder(dest, path);
-          for (const child of children(source, item)) await copy(child, path);
-        } else {
-          dest.push({ ...item, ...fresh(), fileId: crypto.randomUUID(), fileName: label, folderPath: dir,
-            lastOpenedAt: null, distributionId: null });
-        }
-        result.copied++;
-        options.onProgress?.({ done: result.copied + result.skipped, total, name: label });
-      }
-      for (const request of items) {
-        const item = source.find(r => id(r) === id(request));
-        const dir = join(target.folderPath, options.preservePath && parent(item));
-        addFolder(dest, dir);
-        await copy(item, dir);
-      }
-      commit(target, dest);
+      // Exercise the production traversal, naming and conflict choices. Only
+      // storage and snapshot rendering are replaced by the local fixture.
+      const { copyLibraryItems } = await import("./library-transfer.mjs");
+      const rows = read(target), destination = catalogue(rows);
+      const result = await copyLibraryItems({
+        source: key(p) === key(target) ? destination : catalogue(read(p)),
+        destination, items, folderPath: target.folderPath || "", options,
+        mkdir(dir, label, color) {
+          return Object.assign(addFolder(rows, join(dir, label)), { color });
+        },
+        save(item, folderPath, fileName, existing) {
+          addFolder(rows, folderPath);
+          const file = { ...item, ...fresh(), fileId: existing?.fileId || crypto.randomUUID(),
+            fileName, folderPath, lastOpenedAt: null, distributionId: null };
+          if (existing) rows.splice(rows.indexOf(existing), 1);
+          rows.push(file);
+          return file;
+        },
+      });
+      commit(target, rows);
       return result;
     },
   };

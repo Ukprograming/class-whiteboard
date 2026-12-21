@@ -3,6 +3,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const server = require("./preview-clear-blue.cjs");
+const { testManagement, testTouch } = require("./test-library-operations-browser.cjs");
 const output = "output/playwright/library/";
 fs.mkdirSync(output, { recursive: true });
 async function run() {
@@ -30,11 +31,14 @@ async function run() {
   });
   await page.addInitScript(()=>{window.pdfjsLib={GlobalWorkerOptions:{}}});
   page.on("pageerror", e => { errors.push(e.message); console.log(e.stack); });
-  page.on("console", e => { if (e.type()==="error" && !e.text().includes("ERR_FAILED")) console.log(e.text().slice(0,190)); });
+  page.on("console", e => {
+    if (e.type()==="error" && !/ERR_FAILED|配布されたファイルはゴミ箱に移動できません/.test(e.text())) console.log(e.text().slice(0,190));
+  });
   page.on("dialog", d => { console.log(d.message()); void d.accept(); });
   const shot = async name => page.screenshot({path:output + name + ".png"});
   const size = async width => {
     await page.setViewportSize({ width, height:width===320?568:768 });
+    await page.mouse.move(1,1);
     await page.waitForTimeout(120);
     const overflow = await page.locator("#classLibrary").evaluate(n=>n.scrollWidth-n.clientWidth);
     assert(overflow<=1,"library overflows at "+width+"px by "+overflow);
@@ -90,6 +94,14 @@ async function run() {
     await search.fill("");
     await page.waitForSelector(".lib-file:has-text('速度と時間') canvas");
     assert(await cover.evaluate(n=>n === [...document.querySelectorAll(".lib-file")].find(f=>f.textContent.includes("速度と時間")).querySelector("canvas")), "search must reuse the existing cover");
+    const assignment = page.locator(".lib-file").filter({hasText:"配布ファイル"});
+    await assignment.locator(".lib-more").click();
+    assert(await page.getByRole("menuitem",{name:"配布ファイルは削除不可"}).isDisabled());
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Delete");
+    await page.locator(".lib-toast").filter({hasText:"ゴミ箱に移動できません"}).waitFor();
+    assert(await assignment.isVisible());
+    await page.keyboard.press("Escape");
     await page.locator(".lib-folder").filter({hasText:"力学"}).dblclick();
     await page.locator(".lib-folder").filter({hasText:"運動"}).dblclick();
     assert.equal(await page.locator(".lib-file").count(),3);
@@ -98,14 +110,29 @@ async function run() {
     assert.equal(loads.at(-1).folderPath,"力学/運動");
     assert.equal(await page.evaluate(()=>document.querySelector("#whiteboard").whiteboardInstance.objects[0].text),"運動と力");
     await page.click("#fileMenuBtn"); await page.click("#studentLoadBoardBtn");
+    await page.locator(".lib-view[data-view=recent]").click();
+    await page.locator(".lib-file").filter({hasText:"運動と力"}).waitFor();
+    assert.equal(await page.locator(".lib-file").count(),1);
     await page.locator("#classLibrary").getByText("クラス一覧",{exact:true}).click();
     await page.waitForSelector(".lib-class");
     await page.locator(".lib-class").nth(1).click();
     await page.waitForSelector(".lib-results .lib-message");
     assert.equal(joins.at(-1).classCode,"MATH2");
-    await page.locator("#classLibrary").getByText("新規作成",{exact:true}).click();
-    await page.locator(".lib-menu").getByText("新しいファイル",{exact:true}).click();
+    await page.click(".lib-new");
+    await page.getByRole("menuitem",{name:/新しいフォルダー/}).click();
+    await page.fill("dialog.lib-dialog input[type=text]","授業メモ");
+    await page.click("dialog.lib-dialog button.primary");
+    await page.locator(".lib-folder").filter({hasText:"授業メモ"}).dblclick();
+    await page.click(".lib-new");
+    await page.getByRole("menuitem",{name:/新しいファイル/}).click();
     await page.waitForSelector("#classLibrary",{state:"hidden"});
+    await page.click("#fileMenuBtn"); await page.click("#studentSaveBoardBtn");
+    assert.equal(await page.inputValue("#boardDialogFolderInput"),"授業メモ","new files inherit their folder");
+    await page.fill("#boardDialogFileNameInput","本日の内容");
+    await page.click("#boardDialogSaveBtn");
+    await page.waitForSelector("#boardDialogOverlay",{state:"hidden"});
+    await page.click("#fileMenuBtn"); await page.click("#studentLoadBoardBtn");
+    await page.locator(".lib-file").filter({hasText:"本日の内容"}).waitFor();
     await page.goto(origin+"/teacher.html");
     await page.waitForSelector(".lib-class");
     assert.equal(joins.length,2);
@@ -119,6 +146,13 @@ async function run() {
     await page.locator(".lib-folder").filter({hasText:"力学"}).dblclick();
     await page.locator(".lib-folder").filter({hasText:"運動"}).dblclick();
     await page.waitForSelector(".lib-preview canvas");
+    assert.equal(await page.locator(".lib-new:visible").count(),0,"teachers cannot create students' files here");
+    await page.locator(".lib-file").first().click();
+    await page.keyboard.press("Delete");
+    await page.keyboard.press("F2");
+    assert.equal(await page.locator("dialog.lib-dialog[open]").count(),0);
+    assert.equal(await page.locator(".lib-file").count(),3,"read-only roster ignores destructive shortcuts");
+    await page.keyboard.press("Escape");
     await shot("roster");
     await size(390); await shot("roster-mobile"); await size(320); await size(768); await size(1024); await size(1366);
     await page.locator(".lib-file").first().dblclick();
@@ -137,8 +171,14 @@ async function run() {
     assert(await page.locator("#classLibrary").isHidden());
     assert.deepEqual(errors,[]);
     console.log("Class tiles, login, folders, search, empty state, new board, roster race, owner routing, mode switch and widths passed.");
+    await page.goto(origin+"/teacher.html");
+    await enter();
+    await testManagement(page, shot);
+    assert.deepEqual(errors,[]);
+    await testTouch(browser, origin, output);
   } catch(error) {
     await shot("failure");
+    console.error(await page.locator("#classLibrary, .lib-menu, dialog[open], .lib-toast").allTextContents());
     throw error;
   } finally { await browser.close(); }
 }

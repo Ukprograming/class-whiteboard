@@ -63,6 +63,21 @@ const ICON_ALIASES = {
 };
 
 const LUCIDE_ICONS = {
+  blank: "<g/>",
+  check: '<path d="m5 12 4 4L19 6"/>',
+  more: '<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></g>',
+  sliders: '<path d="M3 6h4m4 0h10M3 18h10m4 0h4M9 4v4m6 8v4M3 12h14m3-2v4"/>',
+  star: '<path d="m12 2 3 6.5 7 1-5 5 1 7-6-3.5-6 3.5 1-7-5-5 7-1Z"/>',
+  pin: '<path d="m14 3 7 7-3 1-4 4-1 5-9-9 5-1 4-4Z M8 16l-5 5"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.1"/>',
+  eye: '<path d="M2 12q10-16 20 0-10 16-20 0Z"/><circle cx="12" cy="12" r="3"/>',
+  copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16q-1 0-1-2V5q0-2 2-2h9q2 0 2 2"/>',
+  clipboard: '<rect x="5" y="4" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1" fill="white"/>',
+  scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8 8l12 12M8 16 20 4"/>',
+  palette: '<path d="M12 21a9 9 0 1 1 9-9q0 3-3 3h-3q-2 0-1 3t-2 3Z"/><path d="M7 10h.1m4-3h.1m5 2h.1"/>',
+  "folder-plus": '<path d="M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2ZM9 13h6m-3-3v6"/>',
+  "folder-solid": '<path fill="currentColor" stroke="none" d="M1 6q0-3 3-3h6l2.8 3H20q3 0 3 3v9q0 3-3 3H4q-3 0-3-3Z"/><path d="M4 9h16" stroke="white" opacity=".6" stroke-width="1.5"/>',
   "lock-open": `<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>`,
   group: `<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 3"/><rect x="7" y="7" width="6" height="6" rx="1"/><path d="M13 11h4v6h-6v-4"/>`,
   ungroup: `<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/><path d="M15 4h5v5M4 15v5h5"/>`,

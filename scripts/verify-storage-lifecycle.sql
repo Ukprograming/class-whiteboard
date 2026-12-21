@@ -20,8 +20,12 @@ insert into public.students(id,auth_user_id,class_id,student_login_id,display_na
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000001',true);
-insert into public.board_files(id,owner_kind,teacher_id,class_id,name,snapshot_path)
-values('55000000-0000-4000-8000-000000000001','teacher','11000000-0000-4000-8000-000000000001','33000000-0000-4000-8000-000000000001','own','teachers/11000000-0000-4000-8000-000000000001/55000000-0000-4000-8000-000000000001/revisions/66000000-0000-4000-8000-000000000001.json');
+select (public.commit_board_file_revision(
+  jsonb_build_object('id','55000000-0000-4000-8000-000000000001','owner_kind','teacher',
+    'teacher_id','11000000-0000-4000-8000-000000000001','class_id','33000000-0000-4000-8000-000000000001',
+    'folder_path','','name','own','snapshot_path','teachers/11000000-0000-4000-8000-000000000001/55000000-0000-4000-8000-000000000001/revisions/66000000-0000-4000-8000-000000000001.json'),
+  null,array[]::text[]
+)).id as inserted_board_id;
 select (public.commit_board_file_revision(
   jsonb_build_object('id','55000000-0000-4000-8000-000000000001','owner_kind','teacher',
     'teacher_id','11000000-0000-4000-8000-000000000001','class_id','33000000-0000-4000-8000-000000000001',

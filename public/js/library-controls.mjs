@@ -124,8 +124,8 @@ export function dialog(title, populate, cls = "") {
   });
 }
 
-export function askName(item) {
-  return dialog(item ? "名前を変更" : "新しいフォルダー", ({ content, add, submit }) => {
+export function askName(item, title) {
+  return dialog(title || (item ? "名前を変更" : "新しいフォルダー"), ({ content, add, submit }) => {
     const field = node("label","",item?.fileId ? "ファイル名" : "フォルダー名");
     const input = node("input");
     input.type = "text";
@@ -134,10 +134,16 @@ export function askName(item) {
     input.autocomplete = "off";
     input.addEventListener("input", () => input.setCustomValidity(""));
     field.append(input);
+    if (title) content.append(node("p","lib-note","「" + titleOf(item) + "」を別の名前で復元できます。"));
     content.append(field);
     add("キャンセル");
-    submit(item ? "変更" : "作成", () => {
+    submit(title ? "復元" : item ? "変更" : "作成", () => {
       const name = input.value.trim();
+      if (title && name === titleOf(item)) {
+        input.setCustomValidity("別の名前を入力してください。");
+        input.reportValidity();
+        return;
+      }
       if (validName(name) && !(item?.fileId && /^\.json$/i.test(name))) return name;
       input.setCustomValidity("名前は255文字以内で入力してください。空白のみ、/、\\、. や .. だけの名前は使えません。");
       input.reportValidity();
@@ -152,15 +158,16 @@ export function confirmAction(title, text, action, danger = false) {
     submit(action, () => true, danger);
   });
 }
-export function askConflict({ name, path }) {
+export function askConflict({ name, path, existing }) {
+  const folder = !!existing?.folderId;
   return dialog("同じ名前の項目があります", ({ content, add }) => {
     content.append(node("p","", (path || "クラス直下") + " に「" + name + "」があります。"),
-      node("p","lib-note","上書きするとコピー先の以前の内容は失われます。"));
+      node("p","lib-note",folder ? "まとめると、既存のフォルダーに中身を追加します。同名のファイルは個別に確認します。" : "上書きするとコピー先の以前の内容は失われます。"));
     add("キャンセル","cancel");
     add("スキップ","skip");
-    add("上書き","overwrite","danger");
+    add(folder ? "まとめる" : "上書き","overwrite",folder ? "" : "danger");
     add("別名で保存","rename","primary");
-  }).then(answer => answer || "cancel");
+  },"lib-conflict").then(answer => answer || "cancel");
 }
 
 function destinations(paths, label) {

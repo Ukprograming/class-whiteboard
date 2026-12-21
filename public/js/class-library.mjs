@@ -1,4 +1,7 @@
-import { replaceMaterialIcons } from "./ui-icons.js?v=library-20261221";
+import { replaceMaterialIcons } from "./ui-icons.js?v=library-files-1";
+import { mountExplorer } from "./library-explorer.mjs";
+import { forgetClipboard } from "./library-actions.mjs";
+import { node as element, icon, button } from "./library-controls.mjs";
 
 const subjects = [
   [/物理|physics/i, "physics"], [/数学|算数|math/i, "math"],
@@ -9,24 +12,6 @@ function classArt(klass) {
   const match = subjects.find(([pattern]) => pattern.test(klass.name + " " + klass.class_code));
   const fallback = Array.from(klass.class_code).reduce((sum, ch) => sum + ch.codePointAt(0), 0);
   return match?.[1] || subjects[fallback % subjects.length][1];
-}
-function element(tag, cls, label) {
-  const node = document.createElement(tag);
-  if (cls) node.className = cls;
-  if (label != null) node.textContent = label;
-  return node;
-}
-function icon(name) {
-  const node = element("span", "material-symbols-rounded", name);
-  node.setAttribute("aria-hidden", "true");
-  return node;
-}
-function button(text, handler, cls = "lib-action", symbol) {
-  const node = element("button", cls, text);
-  node.type = "button";
-  if (symbol) node.prepend(icon(symbol));
-  node.addEventListener("click", handler);
-  return node;
 }
 function search(placeholder, onChange) {
   const input = element("input", "lib-search");
@@ -39,33 +24,6 @@ function search(placeholder, onChange) {
 function normalized(text) {
   return String(text).normalize("NFKC").toLowerCase();
 }
-function timestamp(value) {
-  const date = new Date(value);
-  return Number.isNaN(+date) ? "" : date.toLocaleString("ja-JP", {
-    month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"
-  });
-}
-
-export function folderContents(files, path, keyword) {
-  const dirs = new Map();
-  const prefix = path ? path + "/" : "";
-  const visible = [];
-  for (const file of files) {
-    const dir = file.folderPath || "";
-    if (path && dir !== path && !dir.startsWith(prefix)) continue;
-    if (keyword) {
-      if (normalized(dir + "/" + file.fileName).includes(normalized(keyword))) visible.push(file);
-      continue;
-    }
-    if (dir !== path) {
-      const child = dir.slice(prefix.length).split("/")[0];
-      dirs.set(child, prefix + child);
-    }
-    if (!path || dir === path) visible.push(file);
-  }
-  return { dirs: [...dirs].sort(([a], [b]) => a.localeCompare(b, "ja", { numeric: true })), visible };
-}
-
 // Use a detached, non-interactive renderer. Nothing is imported into the live board.
 async function drawPreview(board, api, file, target) {
   const canvas = document.createElement("canvas");
@@ -73,7 +31,8 @@ async function drawPreview(board, api, file, target) {
   try {
     renderer.dpr = 1;
     const ratio = target.clientWidth / target.clientHeight;
-    renderer.resize(720, Math.round(720 / (ratio || 5/3)));
+    const width = target.closest(".lib-large") ? 1600 : 720;
+    renderer.resize(width, Math.round(width / (ratio || 5/3)));
     renderer.importBoardData(await api.previewPage(file));
     await renderer.waitForAssets();
     renderer.fitContent({ left: 28, top: 26, right: 28, bottom: 26 });
@@ -87,8 +46,8 @@ function makePreviewQueue(board, api) {
   let active = 0;
   const waiting = new Map();
   const items = new WeakMap();
-  // Keep a small number of cover renders during folder navigation and search.
-  // Each owner/list refresh gets new file objects and clears the cache.
+  // Reuse immutable covers across metadata changes. Changing owner always
+  // clears the cache, even when two students received the same assignment.
   const covers = new Map();
   const observer = new IntersectionObserver(entries => {
     for (const entry of entries) {
@@ -104,14 +63,15 @@ function makePreviewQueue(board, api) {
       observer.unobserve(target);
       if (!target.isConnected) continue;
       active++;
-      const cover = covers.get(file) || drawPreview(board, api, file, target);
-      covers.delete(file);
-      covers.set(file, cover);
+      const key = file.fileId + ":" + (file.snapshotPath || file.lastUpdated);
+      const cover = covers.get(key) || drawPreview(board, api, file, target);
+      covers.delete(key);
+      covers.set(key, cover);
       if (covers.size > 18) covers.delete(covers.keys().next().value);
       cover.then(canvas => {
         if (target.isConnected) target.replaceChildren(canvas);
       }).catch(() => {
-        if (covers.get(file) === cover) covers.delete(file);
+        if (covers.get(key) === cover) covers.delete(key);
         target.textContent = "プレビューを表示できません";
       }).finally(() => { active--; pump(); });
     }
@@ -134,10 +94,11 @@ export function createClassLibrary(options) {
   document.body.append(root);
   const previews = makePreviewQueue(board, api);
   let selectedClass, selectedStudent, filePanel, revision = 0;
-  let busy = false;
+  let busy = false, explorer;
   let scope = teacher ? "teacher" : "student";
 
   function setScreen(name) {
+    explorer?.abort();
     revision++;
     previews.reset();
     root.replaceChildren();
@@ -224,6 +185,7 @@ export function createClassLibrary(options) {
     summary.append(icon("chevron_right"));
     const actions = element("div", "lib-account-actions");
     actions.append(button("ログアウト", () => run(async () => {
+      forgetClipboard();
       await auth.signOut();
       location.replace(teacher ? "./teacher-login.html" : "./student.html");
     })));
@@ -364,87 +326,45 @@ export function createClassLibrary(options) {
 
   async function loadFiles() {
     const token = ++revision;
+    explorer?.abort();
+    explorer = new AbortController();
     previews.reset();
-    let folder = "", filter = "";
-    const heading = element("div", "lib-title");
-    const name = selectedStudent ? selectedStudent.display_name + "さんのファイル" : "自分のファイル";
-    if (!teacher || selectedStudent) heading.append(element(teacher ? "h2" : "h1", "", name));
-    const actions = element("div", "lib-actions");
-    const results = element("section", "lib-results");
+    const student = selectedStudent;
+    const heading = element("div","lib-title");
+    const name = student ? student.display_name + "さんのファイル" : "自分のファイル";
+    const controls = element("div","lib-actions lib-file-actions");
+    if (!teacher || student) {
+      heading.append(element(teacher ? "h2" : "h1","",name), controls);
+    } else {
+      root.querySelector(".lib-tabs .lib-file-actions")?.remove();
+      root.querySelector(".lib-tabs").append(controls);
+    }
+    const results = element("section","lib-results");
     results.append(message("ファイルを読み込み中…"));
-    heading.append(actions);
-    filePanel.replaceChildren(heading, results);
+    filePanel.replaceChildren(...(heading.childElementCount ? [heading,results] : [results]));
     try {
-      const files = await api.listLibrary({
-        classCode: selectedClass.class_code, role: scope, studentId: selectedStudent?.id || selectedClass.studentId,
+      await mountExplorer({
+        root, panel:filePanel, controls, api, previews, run, signal:explorer.signal,
+        owner:{ classCode:selectedClass.class_code, role:scope, studentId:student?.id || (teacher ? undefined : selectedClass.studentId) },
+        klass:selectedClass, canEdit:!student, getClasses:options.getClasses, accountId:options.accountId,
+        syncBoard:options.syncBoard, currentId:options.currentId,
+        renderPreview:(file,target) => drawPreview(board,api,file,target),
+        async create(folder) {
+          if (await options.create(folder)) { close(); options.boardMode(); }
+        },
+        async open(file) {
+          if (!await options.open(file,student)) return false;
+          close();
+          options.boardMode();
+          return true;
+        }
       });
-      if (token !== revision) return;
-      const input = search("ファイルを検索", text => { filter = text; render(); });
-      actions.append(input);
-      if (teacher && !selectedStudent) {
-        root.querySelector(".lib-tabs").append(actions);
-        heading.remove();
-      }
-      if (!selectedStudent) actions.append(button("新規作成", () => run(async () => {
-        if (await options.create(folder)) { close(); options.boardMode(); }
-      }), "lib-action primary", "add"));
-      replaceMaterialIcons(actions);
-      function navigate(path) {
-        folder = path;
-        input.value = filter = "";
-        render();
-        root.scrollTop = 0;
-      }
-      function render() {
-        previews.reset(true);
-        results.replaceChildren();
-        const { dirs, visible } = folderContents(files, folder, filter);
-        if (folder) {
-          const crumbs = element("nav", "lib-path lib-folders-path");
-          crumbs.append(button("すべてのフォルダ", () => navigate(""), "lib-back", "folder_open"));
-          const pieces = folder.split("/");
-          pieces.forEach((part,i) => {
-            const path = pieces.slice(0,i+1).join("/");
-            crumbs.append(icon("chevron_right"), path === folder ? element("strong","",part) : button(part, () => navigate(path), "lib-back"));
-          });
-          results.append(crumbs);
-        }
-        if (dirs.length) {
-          const folders = element("div", "lib-grid");
-          for (const [label,path] of dirs) {
-            const item = button(label, () => navigate(path), "lib-folder", "folder_open");
-            item.append(icon("chevron_right"));
-            folders.append(item);
-          }
-          results.append(element("h3", "", "フォルダ"), folders);
-        }
-        const grid = element("div", "lib-grid");
-        if (!folder || filter) results.append(element("h3","",filter ? "検索結果" : "最近更新したファイル"));
-        if (!visible.length && !dirs.length) results.append(message(filter ? "該当するファイルがありません。" : "ファイルはまだありません。"));
-        for (const file of visible) {
-          const card = button("", () => run(async () => {
-            if (await options.open(file, selectedStudent)) { close(); options.boardMode(); }
-          }), "lib-card lib-file");
-          const preview = element("div", "lib-preview", "読み込み中…");
-          preview.setAttribute("aria-hidden", "true");
-          const caption = element("div", "lib-caption");
-          caption.append(element("strong", "", file.fileName.replace(/\.json$/i,"")), element("time","",timestamp(file.lastUpdated)));
-          if ((!folder || filter) && file.folderPath) {
-            const location = element("small", "", file.folderPath.replaceAll("/", " › "));
-            location.prepend(icon("folder_open"));
-            caption.append(location);
-          }
-          card.append(preview, caption);
-          grid.append(card);
-          previews.add(preview,file);
-        }
-        results.append(grid);
-        replaceMaterialIcons(results);
-      }
-      render();
     } catch (error) {
       console.error(error);
-      if (token === revision) retry(results, loadFiles, "ファイル一覧を取得できませんでした。");
+      if (token === revision) {
+        explorer.abort();
+        retry(results, loadFiles, "ファイル一覧を取得できませんでした。");
+      }
     }
   }
   const menu = document.getElementById("fileMenuDropdown");

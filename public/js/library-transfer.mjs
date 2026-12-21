@@ -33,7 +33,11 @@ export async function copyLibraryItems({ source, destination, items, folderPath,
   });
   const result = { copied: 0, skipped: 0, cancelled: false };
   const total = originals.size;
-  const progress = name => options.onProgress?.({ done: result.copied + result.skipped, total, name });
+  let currentName = "";
+  function progress(name) {
+    currentName = name;
+    options.onProgress?.({ done: result.copied + result.skipped, total, name });
+  }
   const targets = new Map();
   const location = (item, dir, name) => (item.folderId ? "d:" : "f:") + joinPath(dir, name);
   const remember = item => {
@@ -55,12 +59,13 @@ export async function copyLibraryItems({ source, destination, items, folderPath,
 
   async function copy({ item, sub, count }, dir) {
     let name = titleOf(item);
+    currentName = name;
     const extension = item.fileName?.match(/\.json$/i)?.[0] || "";
     let existing = targets.get(location(item, dir, name));
     if (existing) {
       const protectedItem = existing.ambiguous || originals.has(keyOf(existing)) || existing.distributionId;
       const choice = protectedItem ? "rename" :
-        await options.onConflict?.({ name, path: dir }) || options.conflict || "rename";
+        await options.onConflict?.({ name, path: dir, existing }) || options.conflict || "rename";
       if (choice === "cancel") { result.cancelled = true; return; }
       if (choice === "skip") {
         result.skipped += count;
@@ -89,9 +94,15 @@ export async function copyLibraryItems({ source, destination, items, folderPath,
       if (result.cancelled) break;
     }
   }
-  for (const root of plan) {
-    await copy(root, root.dir);
-    if (result.cancelled) break;
+  try {
+    for (const root of plan) {
+      await copy(root, root.dir);
+      if (result.cancelled) break;
+    }
+  } catch (cause) {
+    const error = new Error("「" + currentName + "」をコピーできませんでした。" + (cause?.message || ""), { cause });
+    error.partial = result;
+    throw error;
   }
   return result;
 }

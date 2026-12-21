@@ -38,10 +38,7 @@ export const authApi = {
 };
 export const getStudentLoginHints=()=>[];
 export const boardApi={enabled:true,hydrateDraftAssets:async boardData=>({boardData,failedAssetPaths:[]}),
- ...(${previewLibrary})(files,page),
- listFolders:async()=>({ok:true,folders:[{id:'demo-folder',name:'理科の授業'}]}),
- listBoards:async()=>({ok:true,files:[]}),
- saveBoard:async payload=>({ok:true,fileId:'demo-board',fileName:payload.fileName,assetReferences:[]})};
+ ...(${previewLibrary})(files,page)};
 export const managementApi={listClasses:async()=>classes,listStudents:async()=>roster};
 export const assignmentApi={listTeacherAssignments:async()=>[],listPendingStudentAssignments:async()=>({assignments:[]})};
 export function createRealtimeBridge(){const handlers=new Map();let lessonImage;return {connected:true,

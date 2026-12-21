@@ -13,6 +13,12 @@ const commonJsFiles = [
 ];
 const moduleFiles = [
   "public/js/class-library.mjs",
+  "public/js/library-actions.mjs",
+  "public/js/library-controls.mjs",
+  "public/js/library-explorer.mjs",
+  "public/js/library-input.mjs",
+  "public/js/library-model.mjs",
+  "public/js/library-transfer.mjs",
   "public/js/management-deletion.js",
   "public/js/shape-recognition.mjs",
   "public/js/clear-blue-ui.js",

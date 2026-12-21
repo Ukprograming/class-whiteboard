@@ -1,29 +1,6 @@
-// In-memory PostgreSQL with local Supabase fixtures. No network or hosted database.
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
-import { PGlite } from "@electric-sql/pglite";
-const db = new PGlite();
-await db.exec(`
-create role authenticated; create role anon; create role service_role bypassrls;
-create schema auth; create schema storage; create schema realtime;
-create table auth.users(id uuid primary key, encrypted_password text, raw_app_meta_data jsonb);
-create table auth.sessions(id uuid primary key,user_id uuid);
-create function auth.uid() returns uuid language sql as $$select nullif(current_setting('test.uid',true),'')::uuid$$;
-create function auth.jwt() returns jsonb language sql as $$select jsonb_build_object('session_id',auth.uid())$$;
-create function realtime.topic() returns text language sql as $$select current_setting('test.topic',true)$$;
-create table storage.objects(id uuid default gen_random_uuid(),bucket_id text,name text,created_at timestamptz default now(),updated_at timestamptz default now());
-create table storage.buckets(id text primary key,name text,public boolean);
-create table realtime.messages(extension text,topic text,event text,payload jsonb);
-alter table storage.objects enable row level security;
-alter table realtime.messages enable row level security;
-grant usage on schema auth,realtime,storage to authenticated;
-grant select,insert on realtime.messages to authenticated;
-`);
-for (const file of readdirSync("supabase/migrations").filter(f=>f.endsWith(".sql")).sort()) {
-  try { await db.exec(readFileSync("supabase/migrations/"+file,"utf8")
-    .replace("create extension if not exists pgcrypto;", "")); }
-  catch (e) { console.error(file,e.message,e.position); process.exit(1); }
-}
+import { createTestDB } from "./test-supabase-db-fixture.mjs";
+const db = await createTestDB();
 const id = i => "00000000-0000-4000-8000-" + String(i).padStart(12,"0");
 const login = async i => db.exec("reset role; set role authenticated; set test.uid='"+id(i)+"'");
 const rows = async sql => (await db.query(sql)).rows;

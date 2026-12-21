@@ -1,21 +1,36 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { indexLibrary, visibleItems, topLevel, availableFolder, validName } from "../public/js/library-model.mjs";
 
 const read = name => readFileSync("public/js/" + name, "utf8");
-const library = read("class-library.mjs");
-const helpers = vm.createContext({});
-vm.runInContext(library.slice(library.indexOf("function normalized"),library.indexOf("// Use a detached")).replace(/^export /gm,""),helpers);
 const files = [
-  {folderPath:"",fileName:"root"}, {folderPath:"力学/運動",fileName:"斜面Ａ"},
-  {folderPath:"力学/運動/実験",fileName:"記録"}, {folderPath:"力学演習",fileName:"小テスト"},
+  {folderPath:"",fileName:"root",fileId:"1"}, {folderPath:"力学/運動",fileName:"斜面Ａ",fileId:"2"},
+  {folderPath:"力学/運動/実験",fileName:"記録",fileId:"3"}, {folderPath:"力学演習",fileName:"小テスト",fileId:"4"},
 ];
-assert.equal(helpers.folderContents(files, "", "").dirs.length,2);
-assert.equal(helpers.folderContents(files, "", "").visible.length,4);
-assert.equal(helpers.folderContents(files,"力学","").dirs[0][1],"力学/運動");
-assert.equal(helpers.folderContents(files,"力学/運動","").visible[0].fileName,"斜面Ａ");
-assert.equal(helpers.folderContents(files,"力学","演習").visible.length,0);
-assert.equal(helpers.folderContents(files,"","斜面a").visible.length,1);
+const index = indexLibrary({files});
+const contents = (folder="",keyword="") => visibleItems(index,{folder,keyword});
+assert.equal(contents().filter(item=>item.folderId).length,2);
+assert.equal(contents().filter(item=>item.fileId).length,1);
+assert.equal(contents("力学")[0].path,"力学/運動");
+assert.equal(contents("力学/運動").find(i=>i.fileId).fileName,"斜面Ａ");
+assert.equal(contents("力学","演習").length,0);
+assert.equal(contents("","斜面a").length,1);
+assert.equal(index.counts.get("力学"),2);
+assert.equal(availableFolder(index,"力学/廃止/新規"),"力学");
+assert.equal(topLevel(contents("","力学")).length,2);
+assert(!validName("..") && !validName("a/b") && validName("第１章　運動"));
+const empty = {folderId:"5",path:"未使用",name:"未使用",favorite:true};
+const deleted = {folderId:"6",path:"未使用",name:"未使用",trashedAt:"2026-12-01",trashRoot:"6"};
+const filtered = indexLibrary({folders:[empty,deleted],files:[
+  {...files[0],pinned:true}, {...files[1],lastOpenedAt:"2026-12-12"},
+  {...files[2],folderPath:"未使用",trashedAt:"2026-12-01",trashRoot:"6"}
+]});
+assert.deepEqual(visibleItems(filtered,{view:"trash"}),[deleted]);
+assert.deepEqual(visibleItems(filtered,{view:"favorites"}),[empty]);
+assert.equal(visibleItems(filtered,{view:"recent"})[0].fileId,"2");
+assert.equal(visibleItems(filtered,{keyword:"未使用"})[0],empty);
+assert.equal(filtered.counts.get("未使用") || 0,0);
 
 const a = {id:"a",auth_user_id:"user-a",class_id:"A",student_login_id:"01",display_name:"同名",active:true};
 const b = {id:"b",auth_user_id:"user-b",class_id:"B",student_login_id:"02",display_name:"同名",active:true};
@@ -49,6 +64,7 @@ function sdk(second) {
           name:"保存済み"+i,folder_path:"単元/実験",snapshot_path:"students/b/legacy.json"}));
       return {
         data:rows, select(){return this;},order(){return this;},limit(){return this;},
+        is(key,v){this.data=this.data.filter(row=>(row[key]??null)===v);return this;},
         eq(key,v){this.data=this.data.filter(row=>key.split(".").reduce((o,k)=>o[k],row)===v);return this;},
         range(start,end){this.data=this.data.slice(start,end+1);return this;},
         maybeSingle(){assert(this.data.length<=1);return {data:this.data[0]};},
