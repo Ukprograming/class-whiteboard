@@ -1,5 +1,5 @@
 import { replaceMaterialIcons } from "./ui-icons.js?v=library-files-1";
-import { mountExplorer } from "./library-explorer.mjs?v=loading-20261222";
+import { mountExplorer } from "./library-explorer.mjs?v=loading-20261222&ipad=20261222";
 import { forgetClipboard } from "./library-actions.mjs?v=loading-20261222";
 import { node as element, icon, button } from "./library-controls.mjs";
 import { withLoading } from "./loading-status.mjs";

@@ -3,7 +3,7 @@ import { notebookImageSize, encodeNotebookImage, openNotebookCamera } from "./no
 // public/js/student.js
 import { beginLoading, clearLoading } from "./loading-status.mjs";
 import { createThumbnailSender } from "./thumbnail-sender.mjs?v=thumbnail-idle-20260916";
-import { initBoardUI } from "./board-ui.js?v=tool-settings-20260818c&draw-style=20260824&highlighter-settings=20260824&png-stamps=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&forms=20260830b&youtube=20260831b&camera-tool=20260902b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&insert-auto-select=20260905&zoom-step=20261222b&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911b&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&independent-controls=20260918&laser=20260922&compact-pages=20260923&shape-recognition=20260924c&stamp-refresh=20260924&monitor-recovery=20260929&camera-layout=20260930&individual-boards=20261221&classroom-ui=20261221&library=20261221&loading=20261222";
+import { initBoardUI } from "./board-ui.js?v=tool-settings-20260818c&draw-style=20260824&highlighter-settings=20260824&png-stamps=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&forms=20260830b&youtube=20260831b&camera-tool=20260902b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&insert-auto-select=20260905&zoom-step=20261222b&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911b&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&independent-controls=20260918&laser=20260922&compact-pages=20260923&shape-recognition=20260924c&stamp-refresh=20260924&monitor-recovery=20260929&camera-layout=20260930&individual-boards=20261221&classroom-ui=20261221&library=20261221&loading=20261222&ipad=20261222";
 import {
   assignmentApi,
   authApi,
@@ -18,7 +18,7 @@ import { replaceMaterialIcons } from "./ui-icons.js?v=forms-20260830b&assignment
 import { chooseNewestStudentDraft } from "./student-draft-utils.mjs?v=draft-recovery-20260912&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
 
 // 共通ホワイトボード UI 初期化
-import { createClassLibrary } from "./class-library.mjs?v=20261222-accounts1&loading=20261222";
+import { createClassLibrary } from "./class-library.mjs?v=20261222-accounts1&loading=20261222&ipad=20261222";
 const whiteboard = initBoardUI();
 let studentLibrary;
 

@@ -99,6 +99,8 @@ export class Whiteboard {
     this.offsetY = 0;
     this.fittedScale = null;
     this.hasManualView = false;
+    this.fitOnResize = false;
+    this.touchInput = false;
 
     // ペン・ツール
     this.tool = "pen";
@@ -580,6 +582,7 @@ export class Whiteboard {
       this.strokeCanvas.height = height * dpr;
     }
 
+    this._positionActiveEditor();
     this.render();
   }
 
@@ -3399,6 +3402,7 @@ export class Whiteboard {
   _importSinglePageData(data, options = {}) {
     this.laserTrail?.clear();
     if (!data) return;
+    this.fitOnResize = false;
     this.textPlacement = null;
 
     this.backgroundStyle = ["grid", "ruled", "blank"].includes(data.backgroundStyle) ? data.backgroundStyle : "grid";
@@ -3755,11 +3759,23 @@ export class Whiteboard {
     const eraserRadius = this.eraserWidth / (2 * this.scale);
     const hits = this.strokes.filter(stroke => {
       if (teacherOnly && !stroke.isTeacherAnnotation) return false;
+      if (this.touchErasures?.strokes.has(stroke)) return false;
       return strokeIntersectsPath(stroke, pathStart, pathEnd, eraserRadius);
     });
 
-    hits.forEach(stroke => this._deleteStroke(stroke));
+    if (this.touchErasures) hits.forEach(stroke => this.touchErasures.strokes.add(stroke));
+    else hits.forEach(stroke => this._deleteStroke(stroke));
     return hits.length > 0;
+  }
+
+  _deleteObject(object) {
+    const index = this.objects.indexOf(object);
+    if (index < 0 || object.locked) return;
+    this.objects.splice(index, 1);
+    this.history.push({ kind: "delete-object", object, index });
+    if (this.multiSelectedObjects.includes(object)) this._setSelected(null);
+    this._markDirty();
+    this.onAction?.({ type: "delete", objectId: object.id });
   }
 
   _getStrokeBounds(stroke) {
@@ -3910,9 +3926,11 @@ export class Whiteboard {
     const box = this.contentBounds(objects, this.strokes, true);
     this.fittedScale = null;
     this.hasManualView = false;
+    this.fitOnResize = true;
     this.scale = box ? Math.max(this.preview ? .001 : MIN_ZOOM, Math.min(this.preview ? 2 : 1, width / box.width, height / box.height)) : 1;
     this.offsetX = box ? left + width / 2 - (box.x + box.width / 2) * this.scale : 0;
     this.offsetY = box ? top + height / 2 - (box.y + box.height / 2) * this.scale : 0;
+    this._positionActiveEditor();
     this.render();
     this.onZoomChange?.();
     return true;
@@ -4118,7 +4136,20 @@ export class Whiteboard {
     return true;
   }
 
-  _hitTestResizeHandle(sx, sy) {
+  _hitTestResizeHandle(sx, sy, touch = false) {
+    // Enlarge the finger target without moving the handles. Prefer the closest
+    // centre when controls overlap on a small object.
+    if (touch) {
+      let nearest = null, distance = 22;
+      for (const h of this.handleRects) {
+        const d = Math.hypot(sx - h.x - h.size / 2, sy - h.y - h.size / 2);
+        if (d < distance) {
+          nearest = h.name;
+          distance = d;
+        }
+      }
+      return nearest;
+    }
     for (const h of this.handleRects) {
       if (
         sx >= h.x &&
@@ -4333,41 +4364,46 @@ export class Whiteboard {
     });
   }
 
+  activateTouchSelection() {
+    const obj = this.selectedObj;
+    if (!obj || this.tool !== "select" || this._getSelectedItemCount() !== 1) return;
+    if (obj.kind === "link") {
+      openHttpUrl(obj.url);
+    } else if (!obj.locked && (obj.kind === "text" || obj.kind === "sticky")) {
+      this.onToolChange?.("select");
+      this._openTextEditorForObject(obj);
+      this.render();
+    }
+  }
+
+  // Resize/re-fit without replacing text, focus, selection or IME composition.
+  _positionActiveEditor() {
+    if (this.editingTableCell) {
+      const { obj, row, col } = this.editingTableCell;
+      this._positionTableCellEditor(obj, row, col);
+      const cell = this._getTableCell(obj, row, col);
+      this.textEditor.style.fontSize = `${(cell?.fontSize || 16) * this.scale}px`;
+    } else if (this.editingObj) {
+      const { x, y } = this._normalizeRect(this.editingObj);
+      const point = this._worldToScreen(x, y);
+      this.textEditor.style.left = `${point.x}px`;
+      this.textEditor.style.top = `${point.y}px`;
+      this.textEditor.style.padding = `${8 * this.scale}px`;
+      this._applyTextEditorLayout(this.editingObj);
+    }
+  }
+
   _openTextEditorForObject(obj) {
     this._clearTextEditSync();
     this.editingTableCell = null;
     this.editingObj = obj;
     // Live updates share the model, but one Undo must restore the whole edit.
     this.textEditBefore = { text: obj.text || "", width: obj.width, height: obj.height };
-    const fontSize = obj.fontSize || 16;
-    const fontFamily = obj.fontFamily || "system-ui";
-    const bold = obj.bold ? "bold" : "normal";
-
-    const { x, y, width, height } = this._normalizeRect(obj);
-
-    const p1 = this._worldToScreen(x, y);
-    const p2 = this._worldToScreen(x + width, y + height);
-    const sx = p1.x;
-    const sy = p1.y;
-    const sw = p2.x - p1.x;
-    const sh = p2.y - p1.y;
-
-    this.textEditor.style.left = `${sx}px`;
-    this.textEditor.style.top = `${sy}px`;
-    this.textEditor.style.width = `${sw}px`;
-    this.textEditor.style.height = `${sh}px`;
     this.textEditor.style.boxSizing = "border-box";
-    this.textEditor.style.padding = `${8 * this.scale}px`;
     this.textEditor.style.borderRadius = "4px";
     this.textEditor.style.background = "rgba(255,255,255,0.95)";
-    this.textEditor.style.color = obj.textColor || "#111827";
     this.textEditor.value = obj.text || "";
-    this.textEditor.style.fontSize = `${fontSize * this.scale}px`;
-    this.textEditor.style.fontFamily = fontFamily;
-    this.textEditor.style.fontWeight = bold;
-    // ★ 追加：テキストの配置を反映
-    this.textEditor.style.textAlign = obj.textAlign || "left";
-    this._applyTextEditorLayout(obj);
+    this._positionActiveEditor();
     this.textEditor.style.display = "block";
 
     this._updateTextCountLabel();
@@ -4720,7 +4756,7 @@ export class Whiteboard {
 
 
 
-  _startShape(wx, wy, kind) {
+  _startShape(wx, wy, kind, preview = false) {
     if (kind === "auto") {
       this.autoShapePoints = [{ x: wx, y: wy }];
       this.isDrawingShape = true;
@@ -4766,7 +4802,8 @@ export class Whiteboard {
     this.shapeStartY = wy;
     this.shapeDraft = obj;
     this.isDrawingShape = true;
-    this._addObject(obj);
+    if (preview) this.touchShape = obj;
+    else this._addObject(obj);
   }
 
   _updateShape(wx, wy, isShiftKey = false) {
@@ -4839,6 +4876,8 @@ export class Whiteboard {
       return;
     }
     if (!this.shapeDraft) return;
+    const preview = this.touchShape;
+    this.touchShape = null;
     if (this.shapeDraft.curve) Object.assign(this.shapeDraft, this._normalizeRect(this.shapeDraft));
     const { width, height } = this.shapeDraft;
     if (Math.abs(width) < 2 && Math.abs(height) < 2) {
@@ -4848,11 +4887,12 @@ export class Whiteboard {
       );
       this._setSelected(null);
     } else {
+      if (preview) this._addObject(this.shapeDraft);
       if (this.onAction) {
         this.onAction({ type: "object", object: this.shapeDraft });
       }
       // ★ 追加：図形が確定したので未保存フラグを立てる
-      this._markDirty();
+      if (!preview) this._markDirty();
     }
     this.isDrawingShape = false;
     this.shapeDraft = null;
@@ -4955,6 +4995,10 @@ export class Whiteboard {
   _attachEvents() {
     const canvas = this.canvas;
     let pendingTouch = null;
+    let selectionTouch = null;
+    let lastTap = null;
+    let stylusId = null;
+    let ignoreRemaining = false;
 
     const getPos = e => {
       const rect = canvas.getBoundingClientRect();
@@ -4983,12 +5027,55 @@ export class Whiteboard {
 
     const finishStroke = () => {
       this.isDrawingStroke = false;
+      if (this.touchStroke) {
+        const stroke = this.touchStroke;
+        this.touchStroke = null;
+        // A dot is a round stroke with coincident endpoints. Leave single
+        // mouse clicks and pre-existing one-point records unchanged.
+        if (stroke.points.length === 1) stroke.points.push({ ...stroke.points[0] });
+        this._addStroke(stroke);
+        this.render();
+      }
       if (this.currentStroke) this.onAction?.({ type: "stroke", stroke: this.currentStroke });
       this.currentStroke = null;
     };
 
+    // Roll back only the current gesture, without consuming the previous Undo
+    // or sending provisional edits to the other side of a correction session.
+    const cancelTouch = () => {
+      const start = this.dragStart;
+      if (start && (this.isDraggingObj || this.isResizingObj)) {
+        for (const { obj, x, y, width, height, points } of start.objects || []) {
+          Object.assign(obj, { x, y, width, height });
+          if (points) obj.points = points;
+        }
+        for (const { stroke, points, width } of start.strokes || []) {
+          Object.assign(stroke, { points, width });
+        }
+        if (start.touchBefore) Object.assign(start.touchTarget, start.touchBefore);
+      }
+      const cells = this.tableCellResizeStart;
+      if (cells) this._restoreTableSnapshot(cells.obj, cells.beforeSnapshot);
+      pendingTouch = selectionTouch = lastTap = null;
+      this.laserTrail?.end();
+      this.pinch = this.textPlacement = this.tableCellResizeStart = null;
+      this.pendingTableTouchTap = this.lastTableTap = null;
+      this.currentStroke = this.touchStroke = this.touchErasures = this.lastEraserPoint = null;
+      this.shapeDraft = this.touchShape = this.autoShapePoints = null;
+      this.dragStart = this.resizeHandle = this.tableCellSelectionObject = null;
+      this.selectionBoxStart = this.selectionBoxEnd = null;
+      this.isDrawingStroke = this.isDrawingShape = this.isPanning = false;
+      this.isErasingTeacher = this.isErasingStroke = false;
+      this.isResizingTableCells = this.isSelectingTableCells = false;
+      this.isDraggingObj = this.isResizingObj = this.isBoxSelecting = false;
+      canvas.style.cursor = "";
+      this.render();
+    };
+
     const down = e => {
       e.preventDefault();
+      this.touchInput = !!e.touches;
+      if (!this.touchInput) lastTap = null;
 
       const wasEditingObject = !!this.editingObj;
       if (this.editingObj || this.editingTableCell) {
@@ -5002,26 +5089,8 @@ export class Whiteboard {
       }
 
       if (e.touches && e.touches.length >= 2) {
-        pendingTouch = null;
-        this.laserTrail?.end();
-        this.textPlacement = null;
-        if (this.isResizingTableCells) this._finishTableCellResize();
-        this.pendingTableTouchTap = null;
-        this.lastTableTap = null;
+        cancelTouch();
         startPinch(e.touches);
-        this.isPanning = false;
-        finishStroke();
-        this.isErasingTeacher = this.isErasingStroke = false;
-        this.lastEraserPoint = null;
-        this.isDrawingShape = false;
-        this.shapeDraft = null;
-        this.autoShapePoints = null;
-        this.isDraggingObj = false;
-        this.isResizingObj = false;
-        this.isBoxSelecting = false;
-        this.isSelectingTableCells = false;
-        this.tableCellSelectionObject = null;
-
         return;
       }
 
@@ -5059,6 +5128,9 @@ export class Whiteboard {
       }
 
       if (this.tool === "pen" || this.tool === "highlighter" || this.tool === "eraser") {
+        if (e.touches && this.tool === "eraser") {
+          this.touchErasures = { strokes: new Set(), objects: new Set() };
+        }
         // ★ 教員モードの消しゴム：既存通り「教員注釈だけ削除」
         if (this.tool === "eraser" && this.isTeacherMode) {
           this.isErasingTeacher = true;
@@ -5095,7 +5167,8 @@ export class Whiteboard {
           points: [{ x: wx, y: wy }],
           isTeacherAnnotation: !!this.isTeacherMode
         };
-        this._addStroke(this.currentStroke);
+        if (e.touches) this.touchStroke = this.currentStroke;
+        else this._addStroke(this.currentStroke);
         this.render();
         return;
       }
@@ -5112,7 +5185,7 @@ export class Whiteboard {
 
       if (this.tool === "shape") {
         const kind = this.currentShapeType || "auto";
-        this._startShape(wx, wy, kind);
+        this._startShape(wx, wy, kind, !!e.touches);
         return;
       }
 
@@ -5136,7 +5209,8 @@ export class Whiteboard {
           this.multiSelectedObjects.length === 1 && this.selectedObj?.kind === "table"
             ? this.selectedObj
             : null;
-        const selectedTableHandle = selectedTable ? this._hitTestResizeHandle(sx, sy) : null;
+        const handle = this._hitTestResizeHandle(sx, sy, !!e.touches);
+        const selectedTableHandle = selectedTable && handle;
         const tableResizeHit = selectedTable && !selectedTableHandle
           ? this._hitTestTableCellResize(selectedTable, wx, wy)
           : null;
@@ -5146,7 +5220,6 @@ export class Whiteboard {
         }
 
         if (this._getSelectedItemCount() > 1) {
-          const handle = this._hitTestResizeHandle(sx, sy);
           if (handle && this._startMultiSelectionResize(handle)) {
             this.isResizingObj = true;
             this.resizeHandle = handle;
@@ -5161,7 +5234,6 @@ export class Whiteboard {
 
         const selectedStroke = this._getSingleSelectedStroke();
         if (selectedStroke && !selectedStroke.locked) {
-          const handle = this._hitTestResizeHandle(sx, sy);
           if (handle) {
             this.isResizingObj = true;
             this.resizeHandle = handle;
@@ -5182,7 +5254,6 @@ export class Whiteboard {
         }
 
         if (this.multiSelectedObjects.length === 1 && this.selectedObj) {
-          const handle = this._hitTestResizeHandle(sx, sy);
           if (handle) {
             this.isResizingObj = true;
             this.resizeHandle = handle;
@@ -5472,13 +5543,32 @@ export class Whiteboard {
 
     // 先に触れた指だけで線や消去履歴を作らない。ペン入力はそのまま開始する。
     const touchStart = e => {
+      const selecting = this.tool === "select" && e.touches.length === 1;
       if (e.touches.length === 1 && e.touches[0].touchType !== "stylus" &&
           this.tool !== "select" && this.tool !== "laser") {
         e.preventDefault();
+        lastTap = null;
         pendingTouch = e;
         return;
       }
       down(e);
+      if (selecting) {
+        const point = e.touches[0];
+        selectionTouch = {
+          x: point.clientX, y: point.clientY, time: Date.now(), moved: false,
+          object: this._getSelectedItemCount() === 1 ? this.selectedObj : null
+        };
+        // Multi-selection and stroke drags already retain their initial geometry.
+        const start = this.dragStart;
+        if (this.isResizingObj && start && !start.objects && !start.strokes && this.selectedObj) {
+          const obj = this.selectedObj;
+          start.touchTarget = obj;
+          start.touchBefore = {
+            ...this._shapeEditSnapshot(obj), rotation: obj.rotation, depth: obj.depth,
+            ...(obj.points ? { points: obj.points.map(p => ({ ...p })) } : {})
+          };
+        }
+      }
     };
 
     const move = e => {
@@ -5508,10 +5598,19 @@ export class Whiteboard {
 
       if (pendingTouch && e.touches?.length === 1) {
         e.preventDefault();
+        if (["stamp", "sticky", "timer", "table"].includes(this.tool)) return;
         const first = pendingTouch.touches[0], point = e.touches[0];
         if (Math.hypot(point.clientX - first.clientX, point.clientY - first.clientY) < 4) return;
         down(pendingTouch);
         pendingTouch = null;
+      }
+
+      if (selectionTouch && e.touches?.length === 1 && !selectionTouch.moved) {
+        const point = e.touches[0];
+        const distance = Math.hypot(point.clientX - selectionTouch.x, point.clientY - selectionTouch.y);
+        if (distance < (point.touchType === "stylus" ? 2 : 8)) return;
+        selectionTouch.moved = true;
+        lastTap = null;
       }
 
       if (!e.touches) {
@@ -5604,7 +5703,8 @@ export class Whiteboard {
 
           const hitObj = this._hitTestObject(wx, wy);
           if (hitObj && hitObj.isTeacherAnnotation) {
-            this._deleteObject(hitObj);
+            if (this.touchErasures) this.touchErasures.objects.add(hitObj);
+            else this._deleteObject(hitObj);
             this.render();
           }
 
@@ -6049,6 +6149,13 @@ export class Whiteboard {
 
       this.isPanning = false;
       finishStroke();
+      if (this.touchErasures) {
+        const { strokes, objects } = this.touchErasures;
+        this.touchErasures = null;
+        for (const stroke of strokes) this._deleteStroke(stroke);
+        for (const object of objects) this._deleteObject(object);
+        if (strokes.size || objects.size) this.render();
+      }
 
       if (this.isDrawingShape) {
         if (this.autoShapePoints && e.type !== "touchcancel") {
@@ -6319,8 +6426,10 @@ export class Whiteboard {
         } else if (tap.isDoubleTap) {
           this.lastTableTap = null;
           this._setTableCellSelection(tap.object, { row: tap.row, col: tap.col });
+          // The formatting flyout would cover the cell on the left of the board.
+          this.onToolChange?.("select");
           this._openTableCellEditor(tap.object, tap.row, tap.col);
-          this.onRequestToolSettings?.("table");
+          this.render();
         } else {
           this.lastTableTap = {
             objectId: tap.objectId,
@@ -6380,10 +6489,72 @@ export class Whiteboard {
     this._listen(canvas, "dblclick", dbl);
 
     this._listen(canvas, "contextmenu", e => e.preventDefault());
-    this._listen(canvas, "touchstart", touchStart, { passive: false });
-    this._listen(canvas, "touchmove", move, { passive: false });
-    this._listen(canvas, "touchend", up);
-    this._listen(canvas, "touchcancel", up);
+    const finishTap = e => {
+      const tap = selectionTouch;
+      selectionTouch = null;
+      const end = e.changedTouches?.[0];
+      const now = Date.now();
+      if (!tap || tap.moved || now - tap.time > 500 || !tap.object ||
+          !["text", "sticky", "link"].includes(tap.object.kind) ||
+          (end && Math.hypot(end.clientX - tap.x, end.clientY - tap.y) > 12)) {
+        lastTap = null;
+        return;
+      }
+      if (lastTap?.object === tap.object && now - lastTap.time < 450 &&
+          Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) <= 28) {
+        lastTap = null;
+        this.activateTouchSelection();
+      } else {
+        lastTap = { ...tap, time: now };
+      }
+    };
+
+    const handleTouch = event => {
+      event.preventDefault();
+      let e = event;
+      const active = Array.from(event.touches);
+      const pen = active.find(t => t.touchType === "stylus");
+      // Only the active Pencil owns the gesture. Ignore palm contacts even
+      // when they are first in the touch list or remain after the Pencil lifts.
+      if (stylusId !== null || pen) {
+        if (stylusId === null) {
+          if (event.type !== "touchstart") return;
+          if (active.length > 1 || this.pinch) cancelTouch();
+          stylusId = pen.identifier;
+          ignoreRemaining = false;
+        } else if (event.type === "touchstart") {
+          return;
+        }
+        const point = active.find(t => t.identifier === stylusId);
+        if (event.type === "touchend" || event.type === "touchcancel") {
+          if (point) return;
+          ignoreRemaining = active.length > 0;
+        } else if (!point) return;
+        e = {
+          type: event.type, touches: point ? [point] : [],
+          changedTouches: Array.from(event.changedTouches || []).filter(t => t.identifier === stylusId),
+          preventDefault: () => event.preventDefault()
+        };
+        if (!point) stylusId = null;
+      } else if (ignoreRemaining) {
+        if (!active.length) ignoreRemaining = false;
+        return;
+      }
+      if (e.type === "touchcancel") {
+        ignoreRemaining = active.length > 0;
+        cancelTouch();
+      } else if (e.type === "touchstart") {
+        touchStart(e);
+      } else if (e.type === "touchmove") {
+        move(e);
+      } else {
+        up(e);
+        finishTap(e);
+      }
+    };
+    for (const type of ["touchstart", "touchmove", "touchend", "touchcancel"]) {
+      this._listen(canvas, type, handleTouch, { passive: false });
+    }
     this._listen(window, "blur", () => this.laserTrail.end());
     this._listen(document, "visibilitychange", () => {
       if (document.hidden) this.laserTrail?.end();
@@ -6558,6 +6729,7 @@ export class Whiteboard {
     );
 
     this._renderStrokes(sctx, this.strokes);
+    if (this.touchStroke) this._renderStrokes(sctx, [this.touchStroke]);
 
     sctx.globalAlpha = 1;
     sctx.globalCompositeOperation = "source-over";
@@ -6630,6 +6802,7 @@ export class Whiteboard {
     this.tableControlRects = [];
 
     this._renderObjects(ctx, this.objects);
+    if (this.touchShape) this._renderObjects(ctx, [this.touchShape]);
 
     if (this.pendingData) {
       ctx.save();
@@ -6656,6 +6829,7 @@ export class Whiteboard {
   _renderStrokes(ctx, strokes) {
     if (!strokes) return;
     for (const stroke of strokes) {
+      if (this.touchErasures?.strokes.has(stroke)) continue;
       const pts = stroke.points;
       if (!pts || pts.length === 0) continue;
 
@@ -6682,6 +6856,12 @@ export class Whiteboard {
       ctx.lineJoin = "round";
       ctx.beginPath();
 
+      if (pts.length === 2 && pts[0].x === pts[1].x && pts[0].y === pts[1].y) {
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.arc(pts[0].x, pts[0].y, ctx.lineWidth / 2, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
       if (pts.length < 3) {
         ctx.moveTo(pts[0].x, pts[0].y);
         for (let i = 1; i < pts.length; i++) {
@@ -7026,6 +7206,7 @@ export class Whiteboard {
   _renderObjects(ctx, objects) {
     if (!objects) return;
     for (const obj of objects) {
+      if (this.touchErasures?.objects.has(obj)) continue;
       const kind = obj.kind;
 
       // ★ デフォルトは「そのまま」の座標
@@ -8013,7 +8194,7 @@ export class Whiteboard {
     const { x, y, width, height } = bounds;
     const handleSizePx = 10;
     const dpr = this.dpr || window.devicePixelRatio || 1;
-    const sizeWorld = handleSizePx / (this.scale * dpr);
+    const sizeWorld = handleSizePx / (this.scale * (this.touchInput ? 1 : dpr));
     const halfWorld = sizeWorld / 2;
     const corners = [
       { name: "nw", wx: x, wy: y },
@@ -8058,7 +8239,7 @@ export class Whiteboard {
     const { x, y, width, height } = bounds;
     const handleSizePx = 10;
     const dpr = this.dpr || window.devicePixelRatio || 1;
-    const sizeWorld = handleSizePx / (this.scale * dpr);
+    const sizeWorld = handleSizePx / (this.scale * (this.touchInput ? 1 : dpr));
     const halfWorld = sizeWorld / 2;
     const corners = [
       { name: "nw", wx: x, wy: y },
@@ -8166,7 +8347,7 @@ export class Whiteboard {
     // ハンドルの見た目サイズ（画面上の px）
     const handleSizePx = 10;
     const dpr = this.dpr || window.devicePixelRatio || 1;
-    const sizeWorld = handleSizePx / (this.scale * dpr); // ワールド座標でのサイズ
+    const sizeWorld = handleSizePx / (this.scale * (this.touchInput ? 1 : dpr));
     const halfWorld = sizeWorld / 2;
 
     for (const control of this._shapeEditControls(obj)) {

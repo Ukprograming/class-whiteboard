@@ -3,7 +3,7 @@
 
 import { beginLoading, withLoading } from "./loading-status.mjs";
 import { recordDiagnostic } from "./diagnostics.mjs?v=monitor-recovery-20260929";
-import { Whiteboard } from "./whiteboard.js?v=tool-settings-20260818c&draw-style=20260824&modal-highlighter-width=20260824&asset-lifecycle=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&youtube=20260831b&multi-select=20260901b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&laser=20260922&shape-recognition=20260924c&stamp-refresh=20260924&monitor-recovery=20260929&individual-boards=20261221&classroom-ui=20261221&library=20261221&zoom-step=20261222b";
+import { Whiteboard } from "./whiteboard.js?v=tool-settings-20260818c&draw-style=20260824&modal-highlighter-width=20260824&asset-lifecycle=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&youtube=20260831b&multi-select=20260901b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&laser=20260922&shape-recognition=20260924c&stamp-refresh=20260924&monitor-recovery=20260929&individual-boards=20261221&classroom-ui=20261221&library=20261221&zoom-step=20261222b&ipad=20261222";
 import { calculateCameraStageSize } from "./camera-utils.mjs?v=camera-frame-20260902b&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
 import { installUploadStatus } from "./upload-status.mjs?v=media-upload-20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
 import { renderStampPalette } from "./stamps.js?v=png-reaction-stamps-20260824&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&stamp-refresh=20260924";
@@ -408,10 +408,6 @@ export function initBoardUI() {
 
   async function openCameraCapture() {
     if (cameraRequestPending) return;
-    if (isIOSDevice()) {
-      window.alert("iPhone・iPadでは、写真アプリなどで画像をコピーし、ホワイトボード上に貼り付けてください。");
-      return;
-    }
     if (!navigator.mediaDevices?.getUserMedia) {
       window.alert("このブラウザではカメラを利用できません。画像をコピーして、ホワイトボード上に貼り付けてください。");
       return;
@@ -703,7 +699,20 @@ export function initBoardUI() {
     setCameraMessage(cameraMode === "video" ? "録画を開始してください。動画は最大2分・約40MBまで撮影できます。" : "画面内に貼り付けたいものを収めて、撮影してください。");
   }));
 
-  cameraCaptureBtn?.addEventListener("click", () => void openCameraCapture());
+  // Keep capture separate from the photo library picker. The native camera
+  // must be requested synchronously inside the user's tap.
+  if (isIOSDevice() && mediaInput && cameraCaptureBtn) {
+    const captureInput = document.createElement("input");
+    captureInput.type = "file";
+    captureInput.accept = "image/*,video/*";
+    captureInput.setAttribute("capture", "environment");
+    captureInput.hidden = true;
+    mediaInput.after(captureInput);
+    captureInput.addEventListener("change", insertMedia);
+    cameraCaptureBtn.addEventListener("click", () => captureInput.click());
+  } else {
+    cameraCaptureBtn?.addEventListener("click", () => void openCameraCapture());
+  }
   cameraCaptureCloseBtn?.addEventListener("click", closeCameraCapture);
   cameraCaptureDeviceSelect?.addEventListener("change", () => void switchCameraCaptureDevice());
   cameraCaptureVideo?.addEventListener("loadedmetadata", fitCameraCaptureStage);
@@ -982,11 +991,27 @@ export function initBoardUI() {
 
   // ========= 選択状態に応じたボタン UI 更新 =========
   const selectionActions = document.getElementById("selectionActions");
+  const editTouchBtn = document.getElementById("editTouchBtn");
+  const openLinkTouchBtn = document.getElementById("openLinkTouchBtn");
+  const duplicateTouchBtn = document.getElementById("duplicateTouchBtn");
+  editTouchBtn?.addEventListener("click", () => wb.activateTouchSelection());
+  openLinkTouchBtn?.addEventListener("click", () => wb.activateTouchSelection());
+  duplicateTouchBtn?.addEventListener("click", () => {
+    if (!wb.hasSelection()) return;
+    const previous = wb.clipboard;
+    try {
+      wb.copySelection();
+      wb.pasteSelection();
+    } finally {
+      wb.clipboard = previous;
+    }
+  });
   function positionSelectionActions() {
     if (!selectionActions) return;
     const objects = wb.multiSelectedObjects || [], strokes = wb.multiSelectedStrokes || [];
     const count = objects.length + strokes.length;
-    const bounds = count && wb.tool === "select" && !wb.editingObj && !wb.isBoxSelecting
+    const bounds = count && wb.tool === "select" && !wb.editingObj && !wb.isBoxSelecting &&
+      !(wb.touchInput && wb.editingTableCell)
       ? wb.contentBounds(objects, strokes, true) : null;
     if (!bounds) {
       selectionActions.hidden = true;
@@ -1000,6 +1025,11 @@ export function initBoardUI() {
     const unlock = objects.some(o => o.locked) || strokes.some(o => o.locked);
     const ungroup = wb.canUngroupSelection();
     groupBtn.hidden = count < 2;
+    const single = wb.touchInput && count === 1 ? objects[0] : null;
+    if (editTouchBtn) editTouchBtn.hidden = !single || single.locked || !["text", "sticky"].includes(single.kind);
+    if (openLinkTouchBtn) openLinkTouchBtn.hidden = single?.kind !== "link";
+    if (duplicateTouchBtn) duplicateTouchBtn.hidden = !wb.touchInput;
+    if (deleteBtn?.hasAttribute("data-touch-only")) deleteBtn.hidden = !wb.touchInput;
     for (const [button, alternate, label] of [
       [groupBtn, ungroup, ungroup ? "グループ解除" : "グループ化"],
       [lockBtn, unlock, unlock ? "ロック解除" : "ロック"]
@@ -1014,8 +1044,13 @@ export function initBoardUI() {
     const left = document.body.classList.contains("sidebar-tools-collapsed") ? 6 : 84;
     const top = document.body.classList.contains("chrome-hidden") ? 6 : 74;
     const cx = (start.x + end.x) / 2;
-    let x = Math.max(cx + 18, end.x - w), y = start.y - h - 14;
-    if (x + w > width - 6) x = cx - w - 18;
+    const gap = wb.touchInput ? 26 : 18;
+    let x = Math.max(cx + gap, end.x - w), y = start.y - h - 14;
+    if (x + w > width - 6) x = cx - w - gap;
+    if (wb.touchInput && x < left) {
+      x = cx - w / 2;
+      y = start.y - h - 66;
+    }
     if (y < top) {
       x = end.x + w + 22 <= width ? end.x + 16 : start.x - w - 16;
       y = start.y + 8;
@@ -1859,6 +1894,9 @@ export function initBoardUI() {
   };
   document.addEventListener("pointerdown", e => {
     textSettingsPointerTarget = e.target;
+    if (e.target.closest?.("#wbSidebar")) {
+      wb.touchInput = e.pointerType === "touch" || e.pointerType === "pen";
+    }
     if (wb.editingObj && document.activeElement !== wb.textEditor &&
         e.target !== wb.textEditor && e.target !== wb.canvas && !isTextSettingsTarget(e.target)) {
       wb._commitTextEditor();
@@ -2240,34 +2278,36 @@ export function initBoardUI() {
   // ========= 画像・動画・音声ファイルの挿入 =========
   if (mediaInput) {
     mediaFileBtn?.addEventListener("click", () => mediaInput.click());
-    mediaInput.addEventListener("change", async event => {
-      const file = event.target.files?.[0];
-      if (!file) return;
+    mediaInput.addEventListener("change", insertMedia);
+  }
 
-      mediaFileBtn?.setAttribute("aria-busy", "true");
-      if (mediaFileBtn) mediaFileBtn.disabled = true;
-      const finishLoading = beginLoading("ファイルを読み込んでいます…");
-      try {
-        if (file.type.startsWith("image/")) {
-          await wb.pasteImageBlob(file);
-        } else if (file.type.startsWith("video/")) {
-          await wb.pasteVideoBlob(file, { fileName: file.name });
-        } else if (file.type.startsWith("audio/") || /\.(mp3|m4a|wav|ogg|aac|flac)$/i.test(file.name)) {
-          await wb.pasteAudioBlob(file, { fileName: file.name });
-        } else {
-          throw new Error("画像・動画・音声ファイルを選択してください。");
-        }
-        activateSelectionToolAfterInsert();
-      } catch (error) {
-        console.error("Media file load error", error);
-        alert(error?.message || "画像・動画・音声の読み込みに失敗しました。");
-      } finally {
-        finishLoading();
-        mediaFileBtn?.removeAttribute("aria-busy");
-        if (mediaFileBtn) mediaFileBtn.disabled = false;
-        mediaInput.value = "";
+  async function insertMedia(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    mediaFileBtn?.setAttribute("aria-busy", "true");
+    if (mediaFileBtn) mediaFileBtn.disabled = true;
+    const finishLoading = beginLoading("ファイルを読み込んでいます…");
+    try {
+      if (file.type.startsWith("image/")) {
+        await wb.pasteImageBlob(file);
+      } else if (file.type.startsWith("video/")) {
+        await wb.pasteVideoBlob(file, { fileName: file.name });
+      } else if (file.type.startsWith("audio/") || /\.(mp3|m4a|wav|ogg|aac|flac)$/i.test(file.name)) {
+        await wb.pasteAudioBlob(file, { fileName: file.name });
+      } else {
+        throw new Error("画像・動画・音声ファイルを選択してください。");
       }
-    });
+      activateSelectionToolAfterInsert();
+    } catch (error) {
+      console.error("Media file load error", error);
+      alert(error?.message || "画像・動画・音声の読み込みに失敗しました。");
+    } finally {
+      finishLoading();
+      mediaFileBtn?.removeAttribute("aria-busy");
+      if (mediaFileBtn) mediaFileBtn.disabled = false;
+      event.target.value = "";
+    }
   }
 
   // ========= PDF 読み込み =========
@@ -2473,7 +2513,10 @@ export function initBoardUI() {
     if (!container) return;
 
     const rect = container.getBoundingClientRect();
+    const refit = wb.viewSize && wb.viewSize.width !== rect.width && wb.fitOnResize &&
+      !wb.hasManualView && (wb.touchInput || isIOSDevice());
     wb.resize(rect.width, rect.height);
+    if (refit && rect.width > 0 && rect.height > 0) fitVisiblePage();
   }
 
   // ========= PDF 出力（編集範囲のみ） =========

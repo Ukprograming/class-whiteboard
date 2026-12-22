@@ -47,7 +47,7 @@ async function verify(page, name, modal) {
   const touch = (type, points, stylus = false) => canvas.evaluate((el, { type, points, stylus }) => {
     const list = points.map(([x, y], i) => {
       const t = document.createTouch(window, el, i + 1, x, y, x, y);
-      if (stylus) Object.defineProperty(t, "touchType", { value: "stylus" });
+      if (stylus && i === 0) Object.defineProperty(t, "touchType", { value: "stylus" });
       return t;
     });
     const active = document.createTouchList(...list);
@@ -59,6 +59,12 @@ async function verify(page, name, modal) {
       bubbles: true, cancelable: true, touches: active, targetTouches: active,
       changedTouches: document.createTouchList(...changed)
     });
+    // WebKit copies each Touch when constructing a TouchEvent, omitting
+    // synthetic touchType properties. Keep the tagged contacts for this case.
+    if (stylus) {
+      Object.defineProperty(event, "touches", { value: list });
+      Object.defineProperty(event, "changedTouches", { value: changed });
+    }
     el.dispatchEvent(event);
     if (type === "touchstart" && !event.defaultPrevented) throw Error("Unclaimed canvas touch");
   }, { type, points, stylus });
@@ -90,17 +96,35 @@ async function verify(page, name, modal) {
   assert.deepEqual((await read(canvas)).changes, start.changes);
 
   for (const stylus of [false, true]) {
+    const beforeDrawing = await read(canvas);
     await touch("touchstart", [[x,y]], stylus);
+    if (stylus) {
+      assert(await canvas.evaluate(el => (el.whiteboardInstance || window.readModal()).isDrawingStroke),
+        "Pencil contact starts immediately");
+      await touch("touchstart", [[x,y],[x+90,y+65]], true);
+      await touch("touchmove", [[x+8,y+9],[x+145,y+82]], true);
+      await touch("touchend", [[x+8,y+9]], true);
+      const palm = await read(canvas);
+      near(palm.scale, beforeDrawing.scale);
+      near(palm.x, beforeDrawing.x);
+      near(palm.y, beforeDrawing.y);
+    }
     await touch("touchmove", [[x+14,y+18]], stylus);
     await touch("touchmove", [[x+50,y-30]], stylus);
     await touch("touchend", [], stylus);
     const ink = await read(canvas);
     assert.equal(ink.changes[0], start.changes[0]+1);
+    if (stylus) {
+      const last = await canvas.evaluate(el => (el.whiteboardInstance || window.readModal()).strokes.at(-1).points.at(-1));
+      near(last.x * ink.scale + ink.x, x+50-box.x);
+      near(last.y * ink.scale + ink.y, y-30-box.y);
+    }
     near(ink.first.x * ink.scale + ink.x, x-box.x);
     near(ink.first.y * ink.scale + ink.y, y-box.y);
     if (stylus) await page.screenshot({ path: `output/playwright/ipad/${name}.png`, scale: "css" });
     await page.tap(modal ? "#modalToolEraser" : '#wbSidebar [data-tool="eraser"]');
     await touch("touchstart", [[x,y]]);
+    await touch("touchmove", [[x+6,y]]);
     await touch("touchstart", [[x,y],[x+90,y]]);
     await touch("touchmove", [[x-22,y],[x+68,y]]);
     await touch("touchend", []);

@@ -7,6 +7,7 @@ export function bindLibraryInput({ panel, results, signal, state, popup, canEdit
   execute, selectedChanged, navigate, requestDrop, folderForDrop }) {
   const selection = new Set();
   let anchor, cursor, press, dragged, hover, hoverTimer, box, suppressUntil = 0;
+  let tappedCard = null;
   const cards = () => [...results.querySelectorAll(".lib-item")];
   const chosen = () => cards().filter(n => selection.has(n.dataset.key)).map(n => get(n.dataset.key));
   function paint() {
@@ -47,13 +48,16 @@ export function bindLibraryInput({ panel, results, signal, state, popup, canEdit
   }
   on("click", e => {
     const card = e.target.closest(".lib-item");
+    // WebKit can report a touch-generated click as a mouse click.
+    const touch = e.pointerType === "touch" || e.sourceCapabilities?.firesTouchEvents ||
+      (tappedCard === card && card && e.detail > 0);
+    tappedCard = null;
     if (Date.now() < suppressUntil) { e.preventDefault(); return; }
     if (!card) {
       if (!e.target.closest("button, input, select, a")) clear();
       return;
     }
     if (e.target.closest(".lib-more")) { menu(card); return; }
-    const touch = e.pointerType === "touch" || e.sourceCapabilities?.firesTouchEvents;
     const item = get(card.dataset.key);
     if ((touch && !selection.size && !item.trashedAt) || (!e.detail && !item.trashedAt)) {
       execute("open",[item]);
@@ -75,15 +79,16 @@ export function bindLibraryInput({ panel, results, signal, state, popup, canEdit
   });
 
   on("pointerdown", e => {
+    tappedCard = null;
     if (e.button || e.target.closest(".lib-more")) return;
     const card = e.target.closest(".lib-item");
-    if (e.pointerType === "touch" && card) {
+    if ((e.pointerType === "touch" || e.pointerType === "pen") && card) {
       const timer = setTimeout(() => {
         press = null;
         suppressUntil = Date.now() + 800;
         menu(card,{ x:e.clientX, y:e.clientY });
       }, 550);
-      press = { x:e.clientX, y:e.clientY, timer };
+      press = { x:e.clientX, y:e.clientY, timer, card, pointerId:e.pointerId };
     } else if (e.pointerType === "mouse" && !card && !e.target.closest("button,input,select,a")) {
       press = { x:e.clientX,y:e.clientY, keep:e.ctrlKey || e.metaKey ? [...selection] : [] };
     }
@@ -103,7 +108,10 @@ export function bindLibraryInput({ panel, results, signal, state, popup, canEdit
     }
     paint();
   }, window);
-  function stopPointer() {
+  function stopPointer(e) {
+    if (e?.type === "pointerup" && press?.card && e.pointerId === press.pointerId) {
+      tappedCard = press.card;
+    }
     clearTimeout(press?.timer);
     press = null;
     if (box) { box.remove(); box = null; suppressUntil = Date.now()+80; }
