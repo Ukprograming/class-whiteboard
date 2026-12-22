@@ -126,7 +126,7 @@ function createEmptyMessage(message) {
   empty.className = "form-empty-state";
   const icon = document.createElement("span");
   icon.className = "material-symbols-rounded";
-  icon.textContent = "inbox";
+  icon.textContent = "assignment";
   const text = document.createElement("p");
   text.textContent = message;
   empty.append(icon, text);
@@ -142,11 +142,19 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
   const tabButtons = Array.from(document.querySelectorAll("[data-form-tab]"));
   const views = Array.from(document.querySelectorAll("[data-form-view]"));
   const liveOpenTemplatesBtn = document.getElementById("formLiveOpenTemplatesBtn");
+  const welcomeHeading = document.getElementById("formWelcomeHeading");
+  const welcomeHint = document.getElementById("formWelcomeHint");
+  const welcomeAction = document.getElementById("formWelcomeAction");
+  const activeNotice = document.getElementById("formActiveNotice");
+  const recentSection = document.getElementById("formRecentSection");
+  const recentList = document.getElementById("formRecentList");
   const liveEmpty = document.getElementById("formLiveEmpty");
   const liveContent = document.getElementById("formLiveContent");
   const liveTitle = document.getElementById("formLiveTitle");
   const responseCount = document.getElementById("formResponseCount");
   const rosterCount = document.getElementById("formRosterCount");
+  const responseProgress = document.getElementById("formResponseProgress");
+  const presentedCount = document.getElementById("formPresentedCount");
   const liveStudentNamesToggle = document.getElementById("formLiveStudentNamesToggle");
   const liveAggregateViewBtn = document.getElementById("formLiveAggregateViewBtn");
   const liveTableViewBtn = document.getElementById("formLiveTableViewBtn");
@@ -155,9 +163,18 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
   const closeRunBtn = document.getElementById("formCloseRunBtn");
   const presentResultsBtn = document.getElementById("formPresentResultsBtn");
   const templateList = document.getElementById("formTemplateList");
+  const templateSearch = document.getElementById("formTemplateSearch");
+  const templateCount = document.getElementById("formTemplateCount");
+  const excelBtn = document.getElementById("formExcelBtn");
+  const excelTools = document.getElementById("formExcelTools");
   const createBtn = document.getElementById("formCreateBtn");
   const questionImportFile = document.getElementById("formQuestionImportFile");
   const historyList = document.getElementById("formHistoryList");
+  const historySearch = document.getElementById("formHistorySearch");
+  const historyCount = document.getElementById("formHistoryCount");
+  const historyBrowser = document.getElementById("formHistoryBrowser");
+  const historyBackBtn = document.getElementById("formHistoryBackBtn");
+  const historyView = document.getElementById("formHistoryView");
   const historyDetail = document.getElementById("formHistoryDetail");
   const editorBackdrop = document.getElementById("formEditorBackdrop");
   const editorHeading = document.getElementById("formEditorHeading");
@@ -167,6 +184,7 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
   const editorExportBtn = document.getElementById("formEditorExportBtn");
   const editorTitle = document.getElementById("formEditorTitle");
   const editorStatus = document.getElementById("formEditorStatus");
+  const questionCount = document.getElementById("formQuestionCount");
   const questionEditorList = document.getElementById("formQuestionEditorList");
   const addQuestionButtons = Array.from(document.querySelectorAll("[data-add-form-question]"));
   const resultsBackdrop = document.getElementById("formResultsBackdrop");
@@ -189,7 +207,14 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
   let currentTab = "live";
   let tabRequest = 0;
   let templates = [];
+  let templateRequest = 0;
+  let startingRun = false;
   let history = [];
+  let historyListRequest = 0;
+  let historyRequest = 0;
+  let loadingHistoryResult = false;
+  let historyReturnButton = null;
+  let historyScroll = 0;
   let activeRun = null;
   let activeResponses = [];
   let activeRoster = [];
@@ -209,6 +234,8 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
   let editorTemplateId = null;
   let editorQuestions = [];
   let editorOriginalImagePaths = [];
+  let editorReturnButton = null;
+  let editorChanged = false;
 
   function setStatus(message = "", isError = false) {
     if (!statusEl) return;
@@ -224,39 +251,62 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
   }
 
   function setPanelOpen(open) {
+    if (!open && panel.contains?.(document.activeElement)) toggleBtn.focus();
     panel.classList.toggle("collapsed", !open);
     panel.setAttribute("aria-hidden", open ? "false" : "true");
     toggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
     if (open) {
       onOpen?.();
       void refreshVisibleTab();
-    }
+      closeBtn.focus?.({ preventScroll: true });
+    } else if (currentTab === "history") hideHistoryResult();
   }
 
-  function selectTab(tabName) {
+  function selectTab(tabName, { refresh = true } = {}) {
+    if (currentTab === "history") hideHistoryResult();
     currentTab = tabName;
     tabButtons.forEach((button) => {
       button.classList.toggle("active", button.dataset.formTab === tabName);
+      button.setAttribute("aria-pressed", String(button.dataset.formTab === tabName));
     });
     views.forEach((view) => {
       view.classList.toggle("hidden", view.dataset.formView !== tabName);
     });
-    void refreshVisibleTab();
+    if (refresh) void refreshVisibleTab();
+    else {
+      tabRequest++;
+      setStatus("");
+    }
   }
 
   async function refreshTemplates() {
-    templates = await formApi.listTemplates();
+    const request = ++templateRequest;
+    const data = await formApi.listTemplates();
+    if (request !== templateRequest) return;
+    templates = data;
     renderTemplates();
+    recentList.innerHTML = "";
+    welcomeHeading.textContent = templates.length ? "フォームを配信する" : "フォームを作成する";
+    welcomeHint.textContent = templates.length
+      ? "現在、回答受付中のフォームはありません。"
+      : "「新規作成」から問題を追加するか、Excelでまとめて入力できます。";
+    welcomeAction.textContent = templates.length ? "保存済みから選ぶ" : "Excelから作成";
+    recentSection.classList.toggle("hidden", !templates.length);
+    templates.slice(0, 3).forEach(template => recentList.appendChild(templateCard(template, true)));
+    replaceMaterialIcons(recentList);
   }
 
   async function refreshHistory() {
+    const request = ++historyListRequest;
     const classCode = getClassCode?.();
     if (!classCode) {
       history = [];
       renderHistory("クラスに参加すると実施履歴を表示します。");
       return;
     }
-    history = await formApi.listRunHistory(classCode);
+    const data = await formApi.listRunHistory(classCode);
+    if (request !== historyListRequest || classCode !== getClassCode?.()) return;
+    history = data;
     renderHistory();
   }
 
@@ -279,94 +329,115 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
     }
   }
 
-  function renderTemplates() {
-    if (!templateList) return;
-    templateList.innerHTML = "";
-    if (!templates.length) {
-      templateList.appendChild(createEmptyMessage("保存済みのフォームはありません。"));
-      replaceMaterialIcons(templateList);
-      return;
-    }
+  function actionButton(action, iconName, label, description, handler) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.action = action;
+    button.setAttribute("aria-label", description);
+    button.title = description;
+    const icon = document.createElement("span");
+    icon.className = "material-symbols-rounded";
+    icon.textContent = iconName;
+    button.appendChild(icon);
+    if (label) button.append(document.createTextNode(label));
+    button.addEventListener("click", () => handler(button));
+    return button;
+  }
 
-    templates.forEach((template) => {
-      const card = document.createElement("article");
-      card.className = "form-list-card";
-      const title = document.createElement("h4");
-      title.textContent = template.title;
-      const meta = document.createElement("p");
-      meta.textContent = `${template.questions.length}問 ・ 更新 ${formatDate(template.updated_at)}`;
-      const actions = document.createElement("div");
-      actions.className = "form-card-actions";
-
-      const start = document.createElement("button");
-      start.type = "button";
-      start.dataset.action = "start";
-      start.textContent = "このフォームを配信";
-      start.addEventListener("click", () => void startTemplateRun(template, start));
-
-      const edit = document.createElement("button");
-      edit.type = "button";
-      edit.textContent = "編集";
-      edit.addEventListener("click", () => openEditor(template));
-
-      const exportExcel = document.createElement("button");
-      exportExcel.type = "button";
-      exportExcel.textContent = "Excel出力";
-      exportExcel.addEventListener("click", () => {
-        exportFormQuestionsXlsx({ title: template.title, questions: template.questions });
-        if (template.questions.some((question) => question.image_path || question.imagePath)) {
-          setStatus("設問画像はExcelには含まれません。問題文と選択肢を出力しました。");
-        }
+  function listCard(name, description, buttons, extras = []) {
+    const card = document.createElement("article");
+    card.className = "form-list-card";
+    const title = document.createElement("h4");
+    title.textContent = name;
+    const meta = document.createElement("p");
+    meta.textContent = description;
+    const actions = document.createElement("div");
+    actions.className = "form-card-actions";
+    actions.append(...buttons);
+    card.append(title, meta, actions);
+    if (extras.length) {
+      const details = document.createElement("div");
+      details.className = "form-card-extras";
+      details.hidden = true;
+      details.append(...extras);
+      const more = actionButton("more", "more", "", `${name}のその他の操作`, () => {
+        details.hidden = !details.hidden;
+        more.setAttribute("aria-expanded", String(!details.hidden));
+        if (!details.hidden) details.scrollIntoView({ block: "nearest" });
       });
+      more.setAttribute("aria-expanded", "false");
+      actions.appendChild(more);
+      card.appendChild(details);
+    }
+    return card;
+  }
 
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.dataset.action = "delete";
-      remove.textContent = "削除";
-      remove.addEventListener("click", () => void deleteTemplate(template));
-
-      actions.append(start, edit, exportExcel, remove);
-      card.append(title, meta, actions);
-      templateList.appendChild(card);
+  function syncStartButtons() {
+    document.querySelectorAll('#formPanel [data-action="start"]').forEach(button => {
+      button.disabled = startingRun || !!activeRun;
     });
+  }
+
+  function templateCard(template, recent = false) {
+    const { title, questions, updated_at } = template;
+    const meta = `${questions.length}問　${formatDate(updated_at)} 更新`;
+    const start = actionButton("start", "send", "配信", `${title}を配信`, () => startTemplateRun(template));
+    start.disabled = startingRun || !!activeRun;
+    if (recent) return listCard(title, meta, [start]);
+    const edit = actionButton("edit", "edit", "編集", `${title}を編集`, () => openEditor(template));
+    const exportExcel = actionButton("export", "table_chart", "Excel出力", `${title}をExcel出力`, () => {
+      exportFormQuestionsXlsx({ title, questions });
+      if (questions.some((question) => question.image_path || question.imagePath)) {
+        setStatus("設問画像はExcelには含まれません。問題文と選択肢を出力しました。");
+      }
+    });
+    const remove = actionButton("delete", "delete", "削除", `${title}を削除`, () => deleteTemplate(template));
+    return listCard(title, meta, [start, edit], [exportExcel, remove]);
+  }
+
+  function filterList(items, search, count, list, label, emptyMessage) {
+    const normalize = value => value.normalize("NFKC").trim().toLowerCase();
+    const query = normalize(search.value);
+    const matches = query ? items.filter(item => normalize(item.title).includes(query)) : items;
+    count.textContent = query ? `検索結果　${matches.length} / ${items.length}件` : `${label}　${items.length}件`;
+    list.innerHTML = "";
+    if (!matches.length) {
+      const empty = createEmptyMessage(query ? "一致するフォームはありません。" : emptyMessage);
+      if (query) {
+        const clear = document.createElement("button");
+        clear.type = "button";
+        clear.className = "form-secondary-btn";
+        clear.textContent = "検索をクリア";
+        clear.addEventListener("click", () => {
+          search.value = "";
+          search.dispatchEvent(new Event("input"));
+          search.focus();
+        });
+        empty.appendChild(clear);
+      }
+      list.appendChild(empty);
+    }
+    return matches;
+  }
+
+  function renderTemplates() {
+    const matches = filterList(templates, templateSearch, templateCount, templateList,
+      "保存済み", "保存済みのフォームはありません。「新規作成」から作成できます。");
+    matches.forEach(template => templateList.appendChild(templateCard(template)));
     replaceMaterialIcons(templateList);
   }
 
   function renderHistory(message = "") {
-    if (!historyList) return;
-    historyList.innerHTML = "";
-    historyResultState = null;
-    if (historyDetail) {
-      historyDetail.innerHTML = "";
-      historyDetail.classList.add("hidden");
-    }
-    if (message || !history.length) {
-      historyList.appendChild(createEmptyMessage(message || "このクラスの実施履歴はありません。"));
-      replaceMaterialIcons(historyList);
-      return;
-    }
-    history.forEach((run) => {
-      const card = document.createElement("article");
-      card.className = "form-list-card";
-      const title = document.createElement("h4");
-      title.textContent = run.title;
-      const meta = document.createElement("p");
-      meta.textContent = `${run.status === "open" ? "回答受付中" : "終了"} ・ ${formatDate(run.started_at)}`;
-      const actions = document.createElement("div");
-      actions.className = "form-card-actions";
-      const view = document.createElement("button");
-      view.type = "button";
-      view.textContent = "結果を見る";
-      view.addEventListener("click", () => void showHistoryRun(run.id));
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.dataset.action = "delete";
-      remove.textContent = "履歴を削除";
-      remove.setAttribute("aria-label", `${run.title}のフォーム履歴を削除`);
-      remove.addEventListener("click", () => void deleteRunHistory(run, remove));
-      actions.append(view, remove);
-      card.append(title, meta, actions);
-      historyList.appendChild(card);
+    hideHistoryResult();
+    const matches = filterList(history, historySearch, historyCount, historyList,
+      "このクラスの履歴（直近30件まで）", message || "このクラスの実施履歴はありません。");
+    matches.forEach(run => {
+      const meta = `${run.status === "open" ? "回答受付中" : "終了"}　${formatDate(run.started_at)}`;
+      const view = actionButton("view", "eye", "結果を見る", `${run.title}の結果を見る`,
+        button => showHistoryRun(run.id, button));
+      const remove = actionButton("delete", "delete", "履歴を削除", `${run.title}のフォーム履歴を削除`,
+        button => deleteRunHistory(run, button));
+      historyList.appendChild(listCard(run.title, meta, [view], [remove]));
     });
     replaceMaterialIcons(historyList);
   }
@@ -554,6 +625,10 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
     columnWidths = {},
     onColumnWidthChange,
   } = {}) {
+    // Live updates replace the result nodes. Keep the teacher's place in long answers.
+    const scrollAreas = ".form-response-table-scroll, .form-text-response-list";
+    const positions = Array.from(container.querySelectorAll?.(scrollAreas) || [],
+      area => [area.scrollLeft, area.scrollTop]);
     container.innerHTML = "";
     if (viewMode === "table") {
       container.appendChild(buildResponseTable(run, responses, roster, {
@@ -564,6 +639,9 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
     } else {
       container.appendChild(buildResults(run, responses, { showStudentNames }));
     }
+    container.querySelectorAll?.(scrollAreas).forEach((area, index) => {
+      if (positions[index]) [area.scrollLeft, area.scrollTop] = positions[index];
+    });
   }
 
   function buildResults(run, responses, { showStudentNames = false } = {}) {
@@ -648,11 +726,17 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
     liveEmpty?.classList.toggle("hidden", hasRun);
     liveContent?.classList.toggle("hidden", !hasRun);
     liveDot?.classList.toggle("hidden", !hasRun);
+    if (hasRun !== panel.classList.contains("has-active-run")) {
+      panel.classList.toggle("has-active-run", hasRun);
+      syncStartButtons();
+    }
     if (!hasRun) return;
 
     liveTitle.textContent = activeRun.title;
-    responseCount.textContent = String(getRespondentCount(activeResponses));
+    const count = getRespondentCount(activeResponses);
+    responseCount.textContent = String(count);
     rosterCount.textContent = `/ ${activeRoster.length}人`;
+    responseProgress.style.width = activeRoster.length ? `${Math.min(100, 100 * count / activeRoster.length)}%` : "0%";
     syncStudentNamesToggle(liveStudentNamesToggle, liveStudentNamesVisible);
     syncResultViewButtons(liveAggregateViewBtn, liveTableViewBtn, liveResultView);
     renderResultContent(liveResults, activeRun, activeResponses, activeRoster, {
@@ -669,6 +753,7 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
 
   function renderPresentedResults() {
     if (!presentedResults || !activeRun) return;
+    presentedCount.textContent = `回答受付中　${getRespondentCount(activeResponses)} / ${activeRoster.length}人が回答`;
     syncStudentNamesToggle(presentedStudentNamesToggle, presentedStudentNamesVisible);
     syncResultViewButtons(presentedAggregateViewBtn, presentedTableViewBtn, presentedResultView);
     renderResultContent(presentedResults, activeRun, activeResponses, activeRoster, {
@@ -938,6 +1023,8 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
   }
 
   function openEditor(template = null, { imported = false } = {}) {
+    editorReturnButton = document.activeElement;
+    editorChanged = imported;
     releaseEditorQuestionPreviews();
     setEditorSaving(false);
     editorTemplateId = template?.id || null;
@@ -945,6 +1032,8 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
       ? "フォームを編集"
       : imported ? "Excelからフォームを作成" : "フォームを作成";
     editorTitle.value = template?.title || "";
+    editorTitle.removeAttribute("aria-invalid");
+    editorTitle.removeAttribute("aria-describedby");
     editorQuestions = template?.questions?.length
       ? template.questions.map(normalizeEditorQuestion)
       : [newQuestion("text")];
@@ -954,7 +1043,10 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
     setEditorStatus("");
     renderQuestionEditor();
     editorBackdrop.classList.remove("hidden");
-    requestAnimationFrame(() => editorTitle.focus());
+    requestAnimationFrame(() => {
+      editorTitle.closest(".form-editor-body").scrollTop = 0;
+      editorTitle.focus({ preventScroll: true });
+    });
   }
 
   async function importQuestionsFromExcel(file) {
@@ -984,12 +1076,19 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
     }
   }
 
+  function dismissEditor() {
+    if (editorChanged && !editorSaveBtn.disabled && !window.confirm("保存していない変更を破棄しますか？")) return;
+    closeEditor();
+  }
+
   function closeEditor() {
     editorBackdrop.classList.add("hidden");
     releaseEditorQuestionPreviews();
     editorTemplateId = null;
     editorQuestions = [];
     editorOriginalImagePaths = [];
+    editorReturnButton?.focus?.({ preventScroll: true });
+    editorReturnButton = null;
   }
 
   function setEditorSaving(saving) {
@@ -1001,6 +1100,7 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
 
   function renderQuestionEditor() {
     questionEditorList.innerHTML = "";
+    questionCount.textContent = `${editorQuestions.length} / 30問`;
     editorQuestions.forEach((question, index) => {
       const card = document.createElement("article");
       card.className = "form-question-editor-card";
@@ -1028,7 +1128,6 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
           button.appendChild(icon);
           actions.appendChild(button);
         });
-      head.append(number, actions);
 
       const fields = document.createElement("div");
       fields.className = "form-question-fields";
@@ -1067,11 +1166,12 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
       required.dataset.questionField = "required";
       requiredLabel.append(required, document.createTextNode("必須回答"));
 
-      card.append(head, fields, requiredLabel);
-      card.appendChild(buildQuestionImageEditor(question, index));
+      head.append(number, requiredLabel, actions);
+      card.append(head, fields);
       if (question.questionType !== "text") {
         card.appendChild(buildOptionsEditor(question));
       }
+      card.appendChild(buildQuestionImageEditor(question, index));
       questionEditorList.appendChild(card);
     });
     replaceMaterialIcons(questionEditorList);
@@ -1094,6 +1194,7 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
       input.maxLength = 300;
       input.value = option.label;
       input.placeholder = `選択肢${index + 1}`;
+      input.setAttribute("aria-label", input.placeholder);
       input.dataset.optionField = "label";
       const remove = document.createElement("button");
       remove.type = "button";
@@ -1127,16 +1228,24 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
   }
 
   function validateEditor() {
+    function invalid(field, message) {
+      field?.setAttribute("aria-invalid", "true");
+      field?.setAttribute("aria-describedby", "formEditorStatus");
+      field?.focus();
+      throw new Error(message);
+    }
     const title = editorTitle.value.trim();
-    if (!title) throw new Error("フォーム名を入力してください。");
+    if (!title) invalid(editorTitle, "フォーム名を入力してください。");
     if (!editorQuestions.length) throw new Error("問題を1問以上追加してください。");
     editorQuestions.forEach((question, index) => {
       if (question.imageRequest) throw new Error("画像の確認が終わるまでお待ちください。");
-      if (!question.prompt.trim()) throw new Error(`${index + 1}問目の問題文を入力してください。`);
+      const card = questionEditorList.children[index];
+      if (!question.prompt.trim()) invalid(card.querySelector("textarea"), `${index + 1}問目の問題文を入力してください。`);
       if (question.questionType !== "text") {
         if (question.options.length < 2) throw new Error(`${index + 1}問目には選択肢が2つ以上必要です。`);
-        if (question.options.some((option) => !option.label.trim())) {
-          throw new Error(`${index + 1}問目の空の選択肢を入力してください。`);
+        const blank = question.options.findIndex(option => !option.label.trim());
+        if (blank >= 0) {
+          invalid(card.querySelectorAll("[data-option-field]")[blank], `${index + 1}問目の空の選択肢を入力してください。`);
         }
       }
     });
@@ -1189,7 +1298,9 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
       const sameSession = editorQuestions === session;
       if (sameSession) {
         closeEditor();
-        selectTab("templates");
+        templateSearch.value = "";
+        selectTab("templates", { refresh: false });
+        templateList.parentElement.scrollTop = 0;
       }
       try {
         await refreshTemplates();
@@ -1220,14 +1331,16 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
     }
   }
 
-  async function startTemplateRun(template, button) {
+  async function startTemplateRun(template) {
+    if (startingRun) return;
     const classCode = getClassCode?.();
     if (!classCode) {
       setStatus("先にクラスへ参加してください。", true);
       return;
     }
     try {
-      button.disabled = true;
+      startingRun = true;
+      syncStartButtons();
       setStatus("フォームを配信しています…");
       const runId = await formApi.startRun(template.id, classCode);
       activeRunRefreshToken += 1;
@@ -1256,7 +1369,8 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
         : error?.message || "フォームを配信できませんでした。";
       setStatus(message, true);
     } finally {
-      button.disabled = false;
+      startingRun = false;
+      syncStartButtons();
     }
   }
 
@@ -1355,15 +1469,40 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
     }
   }
 
-  async function showHistoryRun(runId) {
+  function hideHistoryResult(restoreFocus = false) {
+    historyRequest++;
+    if (loadingHistoryResult) {
+      loadingHistoryResult = false;
+      setStatus("");
+    }
+    historyResultState = null;
+    historyDetail.innerHTML = "";
+    historyDetail.classList.add("hidden");
+    historyBackBtn.classList.add("hidden");
+    historyBrowser.classList.remove("hidden");
+    if (historyReturnButton) {
+      historyView.scrollTop = historyScroll;
+      if (restoreFocus) historyReturnButton.focus({ preventScroll: true });
+      historyReturnButton = null;
+    }
+  }
+
+  async function showHistoryRun(runId, button) {
+    const request = ++historyRequest;
+    const classCode = getClassCode?.();
+    const isCurrent = () => request === historyRequest && classCode === getClassCode?.() && currentTab === "history";
     try {
+      loadingHistoryResult = true;
       setStatus("結果を読み込んでいます…");
-      const classCode = getClassCode?.();
+      statusEl.classList.add("loading-inline");
       const [run, responses, roster] = await Promise.all([
         formApi.getRun(runId),
         formApi.getResponses(runId),
         formApi.getRoster(classCode),
       ]);
+      if (!isCurrent()) return;
+      historyScroll = historyView.scrollTop;
+      historyReturnButton = button;
       historyResultState = {
         run,
         responses,
@@ -1373,25 +1512,32 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
         columnWidths: {},
       };
       renderHistoryResult();
+      historyBrowser.classList.add("hidden");
+      historyBackBtn.classList.remove("hidden");
       historyDetail.classList.remove("hidden");
-      historyDetail.scrollIntoView({ behavior: "smooth", block: "start" });
+      historyView.scrollTop = 0;
+      historyBackBtn.focus({ preventScroll: true });
       setStatus("");
     } catch (error) {
+      if (!isCurrent()) return;
       console.error("Failed to show form history", error);
       setStatus(error?.message || "実施結果を読み込めませんでした。", true);
+    } finally {
+      if (request === historyRequest) loadingHistoryResult = false;
     }
   }
 
   function renderHistoryResult() {
     if (!historyResultState || !historyDetail) return;
     const { run, responses, roster, studentNamesVisible, viewMode, columnWidths } = historyResultState;
+    const focusedControl = Array.from(historyDetail.querySelectorAll("button")).indexOf(document.activeElement);
     historyDetail.innerHTML = "";
     const summary = document.createElement("div");
     summary.className = "form-live-summary";
     const text = document.createElement("div");
     const kicker = document.createElement("p");
     kicker.className = "form-panel-kicker";
-    kicker.textContent = `${getRespondentCount(responses)}人が回答`;
+    kicker.textContent = `${formatDate(run.started_at)}　${getRespondentCount(responses)}人が回答`;
     const title = document.createElement("h4");
     title.textContent = run.title;
     text.append(kicker, title);
@@ -1413,7 +1559,7 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
       renderHistoryResult();
     });
     toolbar.append(exportExcel, toggle);
-    summary.append(text, toolbar);
+    summary.append(text);
     const content = document.createElement("div");
     content.className = "form-live-results";
     renderResultContent(content, run, responses, roster, {
@@ -1422,24 +1568,43 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
       columnWidths,
       onColumnWidthChange: (key, width) => { historyResultState.columnWidths[key] = width; },
     });
-    historyDetail.append(summary, content);
+    historyDetail.append(summary, toolbar, content);
+    if (focusedControl >= 0) toolbar.querySelectorAll("button")[focusedControl]?.focus({ preventScroll: true });
   }
 
   toggleBtn.addEventListener("click", () => setPanelOpen(panel.classList.contains("collapsed")));
   closeBtn?.addEventListener("click", () => setPanelOpen(false));
   tabButtons.forEach((button) => button.addEventListener("click", () => selectTab(button.dataset.formTab)));
-  liveOpenTemplatesBtn?.addEventListener("click", () => selectTab("templates"));
+  liveOpenTemplatesBtn?.addEventListener("click", () => {
+    templateSearch.value = "";
+    selectTab("templates");
+    templateList.parentElement.scrollTop = 0;
+    if (!templates.length && excelTools.classList.contains("hidden")) excelBtn.click();
+  });
+  activeNotice.addEventListener("click", () => selectTab("live"));
   createBtn?.addEventListener("click", () => openEditor());
+  templateSearch.addEventListener("input", renderTemplates);
+  historySearch.addEventListener("input", () => renderHistory());
+  historyBackBtn.addEventListener("click", () => hideHistoryResult(true));
+  excelBtn.addEventListener("click", () => {
+    const open = excelTools.classList.contains("hidden");
+    excelTools.classList.toggle("hidden", !open);
+    excelBtn.setAttribute("aria-expanded", String(open));
+  });
   questionImportFile?.addEventListener("change", () => {
     const file = questionImportFile.files?.[0];
     if (file) void importQuestionsFromExcel(file);
   });
   closeRunBtn?.addEventListener("click", () => void closeActiveRun());
-  editorCloseBtn?.addEventListener("click", closeEditor);
-  editorCancelBtn?.addEventListener("click", closeEditor);
+  editorCloseBtn?.addEventListener("click", dismissEditor);
+  editorCancelBtn?.addEventListener("click", dismissEditor);
   editorExportBtn?.addEventListener("click", exportEditorToExcel);
   editorSaveBtn?.addEventListener("click", () => void saveEditor());
-  resultsCloseBtn?.addEventListener("click", () => resultsBackdrop.classList.add("hidden"));
+  function closeResults() {
+    resultsBackdrop.classList.add("hidden");
+    presentResultsBtn.focus();
+  }
+  resultsCloseBtn?.addEventListener("click", closeResults);
   liveStudentNamesToggle?.addEventListener("click", () => {
     liveStudentNamesVisible = !liveStudentNamesVisible;
     renderLiveResults();
@@ -1478,13 +1643,24 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
     presentedTableColumnWidths = {};
     renderPresentedResults();
     resultsBackdrop.classList.remove("hidden");
+    presentedResults.scrollTop = 0;
+    resultsCloseBtn.focus();
   });
 
+  editorBackdrop.addEventListener("input", event => {
+    editorChanged = true;
+    if (event.target.hasAttribute("aria-invalid")) {
+      event.target.removeAttribute("aria-invalid");
+      event.target.removeAttribute("aria-describedby");
+      setEditorStatus("");
+    }
+  });
   editorBackdrop?.addEventListener("click", (event) => {
-    if (event.target === editorBackdrop) closeEditor();
+    if (event.target === editorBackdrop) dismissEditor();
+    if (event.target.closest("[data-image-action], [data-option-action], [data-question-action]")) editorChanged = true;
   });
   resultsBackdrop?.addEventListener("click", (event) => {
-    if (event.target === resultsBackdrop) resultsBackdrop.classList.add("hidden");
+    if (event.target === resultsBackdrop) closeResults();
   });
 
   addQuestionButtons.forEach((button) => {
@@ -1494,8 +1670,9 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
         return;
       }
       editorQuestions.push(newQuestion(button.dataset.addFormQuestion));
+      editorChanged = true;
       renderQuestionEditor();
-      questionEditorList.lastElementChild?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      questionEditorList.lastElementChild.querySelector("textarea").focus();
     });
   });
 
@@ -1522,7 +1699,12 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
     if (event.target.dataset.questionField === "questionType") {
       question.questionType = event.target.value;
       if (question.questionType === "text") {
+        // A temporary switch to free text should not erase choices during editing.
+        question.previousOptions = question.options;
         question.options = [];
+      } else if (question.previousOptions?.length) {
+        question.options = question.previousOptions;
+        delete question.previousOptions;
       } else if (question.options.length < 2) {
         question.options = [
           { id: localId("option"), label: "選択肢1" },
@@ -1530,6 +1712,7 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
         ];
       }
       renderQuestionEditor();
+      questionEditorList.children[editorQuestions.indexOf(question)].querySelector("select").focus();
     }
   });
 
@@ -1569,6 +1752,8 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
     if (optionAction === "add" && question.options.length < 10) {
       question.options.push({ id: localId("option"), label: `選択肢${question.options.length + 1}` });
       renderQuestionEditor();
+      const inputs = questionEditorList.children[index].querySelectorAll("[data-option-field]");
+      inputs[inputs.length - 1].select();
     }
     if (optionAction === "remove" && question.options.length > 2) {
       const row = event.target.closest("[data-option-id]");
@@ -1579,9 +1764,27 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
   });
 
   document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
-    if (!resultsBackdrop?.classList.contains("hidden")) resultsBackdrop.classList.add("hidden");
-    else if (!editorBackdrop?.classList.contains("hidden")) closeEditor();
+    const dialog = !editorBackdrop.classList.contains("hidden") ? editorBackdrop
+      : !resultsBackdrop.classList.contains("hidden") ? resultsBackdrop : null;
+    // Keep form keystrokes out of the whiteboard's window-level shortcuts.
+    if (dialog || panel.contains(event.target)) event.stopPropagation();
+    if (dialog && event.key === "Tab") {
+      const controls = Array.from(dialog.querySelectorAll(
+        "button:enabled, input:enabled, select:enabled, textarea:enabled, [tabindex='0']"
+      )).filter(el => el.getClientRects().length && !el.closest("[inert]"));
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (!dialog.contains(event.target) || event.target === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
+      return;
+    }
+    if (event.key !== "Escape" || event.isComposing) return;
+    if (dialog === resultsBackdrop) closeResults();
+    else if (dialog === editorBackdrop) dismissEditor();
+    else if (event.target.type === "search" && event.target.value) return;
+    else if (historyResultState && !panel.classList.contains("collapsed")) hideHistoryResult(true);
     else if (!panel.classList.contains("collapsed")) setPanelOpen(false);
   });
 

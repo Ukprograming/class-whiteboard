@@ -10,6 +10,7 @@
   <link href="./clear-blue.css?v=20260930-student-login-fit&amp;classroom-ui=20261221&amp;zoom-step=20261222&amp;accounts=20261222&amp;loading=20261222" rel="stylesheet" />
   <link href="./chat.css?v=20261222" rel="stylesheet" />
   <link href="./class-library.css?v=20261222-accounts1&amp;loading=20261222" rel="stylesheet" />
+  <link href="./student-forms.css?v=20261222" rel="stylesheet" />
   <script type="module" src="./js/clear-blue-ui.js?v=20260918-controls&amp;classroom-ui=20261221"></script>
 </head>
 
@@ -231,7 +232,7 @@
         <span class="material-symbols-rounded">assignment</span>
         <span id="studentAssignmentCount" class="assignment-notify-count">0</span>
       <span class="control-label">課題</span></button>
-      <button id="studentFormChip" class="icon-btn hidden" type="button" title="フォーム" aria-label="フォームを開く">
+      <button id="studentFormChip" class="icon-btn hidden" type="button" title="フォーム" aria-label="フォームを開く" aria-haspopup="dialog" aria-controls="studentFormBackdrop" aria-expanded="false">
         <span class="material-symbols-rounded">fact_check</span>
         <span id="studentFormLiveDot" class="form-live-dot hidden"></span>
       <span class="control-label">フォーム</span></button>
@@ -664,25 +665,49 @@
   <div id="studentFormBackdrop" class="student-form-backdrop hidden" role="presentation">
     <section class="student-form-dialog" role="dialog" aria-modal="true" aria-labelledby="studentFormTitle">
       <header class="student-form-header">
+        <span class="material-symbols-rounded">fact_check</span>
         <div>
           <p id="studentFormKicker" class="form-panel-kicker">フォーム</p>
-          <h2 id="studentFormTitle">フォーム</h2>
+          <h2 id="studentFormTitle" tabindex="-1">フォーム</h2>
         </div>
-        <button id="studentFormMinimizeBtn" class="form-secondary-btn" type="button">閉じる</button>
+        <nav class="student-form-tabs" aria-label="フォーム表示切り替え">
+          <button id="studentFormActiveTab" class="active" type="button" aria-controls="studentFormActiveView">
+            <span class="material-symbols-rounded">edit_note</span>回答する
+          </button>
+          <button id="studentFormHistoryTab" type="button" aria-controls="studentFormHistoryView">
+            <span class="material-symbols-rounded">clock</span>回答履歴
+          </button>
+        </nav>
+        <button id="studentFormMinimizeBtn" type="button" title="閉じる" aria-label="フォームを閉じる">
+          <span class="material-symbols-rounded">close</span>
+        </button>
       </header>
-      <nav class="student-form-tabs" aria-label="フォーム表示切り替え">
-        <button id="studentFormActiveTab" class="active" type="button">回答中</button>
-        <button id="studentFormHistoryTab" type="button">これまでのフォーム</button>
-      </nav>
       <section id="studentFormActiveView" class="student-form-view">
-        <div id="studentFormProgress" class="student-form-progress" aria-live="polite"></div>
+        <div class="student-form-progress">
+          <span id="studentFormProgress" aria-live="polite" aria-atomic="true"></span>
+          <div class="student-form-track" aria-hidden="true"><div id="studentFormProgressFill"></div></div>
+          <button id="studentFormJump" type="button">
+            <span id="studentFormRemaining"></span><span class="material-symbols-rounded">arrow_downward</span>
+          </button>
+        </div>
         <div id="studentFormQuestions" class="student-form-questions"></div>
         <footer class="student-form-footer">
-          <p id="studentFormStatus" aria-live="polite"></p>
-          <button id="studentFormDoneBtn" class="form-primary-btn" type="button">回答を確認</button>
+          <div>
+            <p id="studentFormStatus" aria-live="polite"></p>
+            <p id="studentFormHint"></p>
+          </div>
+          <button id="studentFormDoneBtn" class="form-secondary-btn" type="button">あとで続ける</button>
+          <button id="studentFormSendAll" class="form-primary-btn hidden" type="button"></button>
         </footer>
       </section>
       <section id="studentFormHistoryView" class="student-form-view hidden">
+        <div id="studentFormHistoryTools">
+          <label>
+            <svg class="app-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+            <input type="search" id="studentFormSearch" aria-label="回答履歴をフォーム名で検索" placeholder="フォーム名で検索" />
+          </label>
+          <span id="studentFormHistoryCount" aria-live="polite"></span>
+        </div>
         <div id="studentFormHistoryList" class="student-form-history-list"></div>
         <div id="studentFormHistoryDetail" class="student-form-history-detail hidden"></div>
       </section>
@@ -717,7 +742,7 @@
   <script src="./js/legacy-socket-loader.js"></script>
   <script src="./js/password-visibility.js?v=20260825&amp;signup-visibility=20260930&amp;security-reliability=20260912&amp;production-fixes=20260915&amp;draft-recovery=20260915"></script>
   <!-- モジュール -->
-  <script type="module" src="./js/student.js?v=monitor-sync-20260819&amp;ui=notebook-ui-20260824b&amp;draw-style=20260824&amp;highlighter-settings=20260824&amp;login-flow=20260824&amp;png-stamps=20260824&amp;chat-panel-fit=20260824c&amp;realtime-scale=20260902&amp;asset-lifecycle=20260824&amp;realtime-duplex=20260824&amp;session-recovery=20260824&amp;eraser-hit=20260825&amp;timer-tool=20260826&amp;table-tool=20260901b&amp;forms=20260830&amp;form-history=20260831&amp;form-images=20260901&amp;youtube=20260831b&amp;assignments=20260831&amp;camera-tool=20260902b&amp;edit-selection=20260902&amp;history-delete=20260904&amp;new-board=20260904b&amp;auth-singleton=20260904&amp;media-file=20260904&amp;mode-presence=20260905&amp;auth-load=20260905&amp;pdf-render=20260905&amp;insert-auto-select=20260905&amp;zoom-step=20261222b&amp;media-background=20260910&amp;media-upload=20260911&amp;ruled-spacing=20260911&amp;word-count=20260911b&amp;text-live=20260929&amp;tooltip=20260929&delete-sync=20260911&amp;security-reliability=20260912&amp;production-fixes=20260915&amp;draft-recovery=20260915&amp;text-layout=20260916&amp;thumbnail-idle=20260916&amp;redo-login=20260917&amp;clear-blue=20260917&amp;independent-controls=20260918&amp;laser=20260922&amp;compact-pages=20260923&amp;shape-recognition=20260924c&amp;arrow-tip=20260924&amp;stamp-refresh=20260924&monitor-recovery=20260929&amp;camera-layout=20260930&amp;notebook-phase=20261022&amp;notebook-refresh=20261022&amp;notebook-modal=20261023&amp;notebook-camera=20261023&amp;individual-boards=20261221&amp;classroom-ui=20261221&amp;library=20261222-accounts1&amp;loading=20261222&amp;ipad=20261222&amp;chat=20261222"></script>
+  <script type="module" src="./js/student.js?v=monitor-sync-20260819&amp;ui=notebook-ui-20260824b&amp;draw-style=20260824&amp;highlighter-settings=20260824&amp;login-flow=20260824&amp;png-stamps=20260824&amp;chat-panel-fit=20260824c&amp;realtime-scale=20260902&amp;asset-lifecycle=20260824&amp;realtime-duplex=20260824&amp;session-recovery=20260824&amp;eraser-hit=20260825&amp;timer-tool=20260826&amp;table-tool=20260901b&amp;forms=20260830&amp;form-history=20260831&amp;form-images=20260901&amp;youtube=20260831b&amp;assignments=20260831&amp;camera-tool=20260902b&amp;edit-selection=20260902&amp;history-delete=20260904&amp;new-board=20260904b&amp;auth-singleton=20260904&amp;media-file=20260904&amp;mode-presence=20260905&amp;auth-load=20260905&amp;pdf-render=20260905&amp;insert-auto-select=20260905&amp;zoom-step=20261222b&amp;media-background=20260910&amp;media-upload=20260911&amp;ruled-spacing=20260911&amp;word-count=20260911b&amp;text-live=20260929&amp;tooltip=20260929&delete-sync=20260911&amp;security-reliability=20260912&amp;production-fixes=20260915&amp;draft-recovery=20260915&amp;text-layout=20260916&amp;thumbnail-idle=20260916&amp;redo-login=20260917&amp;clear-blue=20260917&amp;independent-controls=20260918&amp;laser=20260922&amp;compact-pages=20260923&amp;shape-recognition=20260924c&amp;arrow-tip=20260924&amp;stamp-refresh=20260924&monitor-recovery=20260929&amp;camera-layout=20260930&amp;notebook-phase=20261022&amp;notebook-refresh=20261022&amp;notebook-modal=20261023&amp;notebook-camera=20261023&amp;individual-boards=20261221&amp;classroom-ui=20261221&amp;library=20261222-accounts1&amp;loading=20261222&amp;ipad=20261222&amp;chat=20261222&amp;answer-ui=20261222"></script>
 
 </body>
 
