@@ -46,17 +46,21 @@ async function run() {
       await level.click();
       const start = await read(canvas);
       assert.equal(start.tool, "pen");
+      const startPercent = parseFloat(await level.innerText());
+      const nextPercent = startPercent - startPercent % 10 + 10;
       await page.click(modal ? "#modalZoomIn" : "#zoomInBtn");
       const plus = await read(canvas);
-      near(plus.scale, start.scale * 1.05);
+      assert.equal(plus.scale, nextPercent / 100);
       near(plus.center.x, start.center.x);
       near(plus.center.y, start.center.y);
-      assert.equal(await level.innerText(), Math.round(plus.scale * 100) + "%");
+      assert.equal(await level.innerText(), nextPercent + "%");
       await page.click(modal ? "#modalZoomOut" : "#zoomOutBtn");
       const back = await read(canvas);
-      near(back.scale, start.scale);
-      near(back.x, start.x);
-      near(back.y, start.y);
+      near(back.scale, Math.max((nextPercent - 10) / 100, Math.min(.2, start.scale)));
+      near(back.center.x, start.center.x);
+      near(back.center.y, start.center.y);
+      // The fitted view can fall between steps. Restore it before testing gestures.
+      await level.click();
 
       const box = await canvas.boundingBox();
       const x = Math.round(box.x + box.width * .42), y = Math.round(box.y + box.height * .54);
@@ -71,7 +75,7 @@ async function run() {
       await wheel(1, { ctrlKey: true });
       await wheel(-120, { ctrlKey: true });
       const large = await read(canvas);
-      near(large.scale, plus.scale);
+      near(large.scale, start.scale * 1.05);
       await wheel(120, { ctrlKey: true });
       await wheel(2, { deltaMode: 1, shiftKey: true });
       await wheel(18, { deltaX: 7 });
@@ -85,6 +89,34 @@ async function run() {
       const restored = await read(canvas);
       near(restored.x, start.x);
       near(restored.y, start.y);
+
+      if (!modal) {
+        for (const [button, expected] of [["#zoomInBtn", [120, 130]], ["#zoomOutBtn", [110, 100]]]) {
+          await touch("touchStart", [x - 80, y]);
+          await touch("touchStart", [x - 80, y], [x + 80, y]);
+          await touch("touchMove", [x - 98, y], [x + 99, y]);
+          await touch("touchEnd");
+          const pinched = await read(canvas);
+          assert.equal(await level.innerText(), "113%");
+          for (const percent of expected) {
+            await page.click(button);
+            const snapped = await read(canvas);
+            assert.equal(snapped.scale, percent / 100);
+            assert.equal(await level.innerText(), percent + "%");
+            near(snapped.center.x, pinched.center.x);
+            near(snapped.center.y, pinched.center.y);
+          }
+          await level.click();
+        }
+        // A fractional wheel adjustment can still read 100%. The next click must visibly move.
+        for (const [delta, button, expected] of [[1, "#zoomInBtn", 1.1], [-1, "#zoomOutBtn", .9]]) {
+          await wheel(delta, { ctrlKey: true });
+          assert.equal(await level.innerText(), "100%");
+          await page.click(button);
+          assert.equal((await read(canvas)).scale, expected);
+          await level.click();
+        }
+      }
 
       await touch("touchStart", [x - 80, y]);
       await touch("touchStart", [x - 80, y], [x + 80, y]);
@@ -163,7 +195,7 @@ async function run() {
       await page.click("#modalZoomOut");
       near((await read(overlay)).scale, fit.scale);
       await page.click("#modalZoomIn");
-      near((await read(overlay)).scale, fit.scale * 1.05);
+      near((await read(overlay)).scale, fit.scale < .1 ? .1 : .2);
       await page.setViewportSize({ width: 1280, height: 800 });
     }
     assert.deepEqual(errors, []);

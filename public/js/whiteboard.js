@@ -29,8 +29,8 @@ const PDF_RENDER_SCALE = 2.5;
 const PDF_EXPORT_MAX_SIZE = 2048;
 const PDF_WEBP_QUALITY = 0.9;
 
-// ボタンとホイールは同じ倍率を基準にし、逆方向の操作で元に戻せるようにする。
-const ZOOM_STEP = 1.05;
+const BUTTON_ZOOM_STEP_PERCENT = 10;
+const WHEEL_ZOOM_FACTOR = 1.05;
 const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 5;
 const PINCH_SENSITIVITY = 0.65;
@@ -2977,20 +2977,22 @@ export class Whiteboard {
     tctx.drawImage(this.canvas, 0, 0, targetCanvas.width, targetCanvas.height);
   }
 
+  get _zoomPercentText() {
+    // 大きなノートを全体表示しているときは小数第1位まで表示する。
+    return (this.scale * 100).toFixed(this.scale < MIN_ZOOM ? 1 : 0);
+  }
+
   get zoomLabel() {
-    // 小さな画面で大きなノートを開いた場合も、1段の変化が表示に出るようにする。
-    const percent = this.scale * 100;
-    return (this.scale < MIN_ZOOM ? percent.toFixed(1) : Math.round(percent)) + "%";
+    return this._zoomPercentText + "%";
   }
 
   zoomByStep(direction) {
-    this.zoomAtCanvasCenter(ZOOM_STEP ** direction);
-  }
-
-  zoomAtCanvasCenter(factor) {
+    // ピンチ後も表示中の値を基準に、押した方向の次の10％刻みへ進める。
+    const step = Number(this._zoomPercentText) / BUTTON_ZOOM_STEP_PERCENT;
+    const next = direction > 0 ? Math.floor(step) + 1 : Math.ceil(step) - 1;
     // offset と入力座標は CSS px。内部解像度を使うと高 DPI で中心がずれる。
     const { width, height } = this.canvas.getBoundingClientRect();
-    this._zoomAtScreenPoint(width / 2, height / 2, this.scale * factor);
+    this._zoomAtScreenPoint(width / 2, height / 2, next * BUTTON_ZOOM_STEP_PERCENT / 100);
   }
 
   // ★ 修正：色と配置も変更できるように拡張
@@ -6398,7 +6400,7 @@ export class Whiteboard {
         if (!dy) return;
         // トラックパッドの小さな入力には比例し、大きなホイール入力も1段分に抑える。
         const steps = -Math.tanh(dy / 12);
-        this._zoomAtScreenPoint(e.clientX - rect.left, e.clientY - rect.top, this.scale * ZOOM_STEP ** steps);
+        this._zoomAtScreenPoint(e.clientX - rect.left, e.clientY - rect.top, this.scale * WHEEL_ZOOM_FACTOR ** steps);
       } else if (e.shiftKey && !dx) {
         this._panBy(-dy, 0);
       } else {

@@ -1017,7 +1017,7 @@ if (
     [1, -1].every(direction => source.split(`.zoomByStep(${direction})`).length === 2)
   ) ||
   !zoomImports.every(([source, path]) =>
-    source.split(`"${path}?`)[1]?.split('"')[0].includes("zoom-step=20261222")
+    source.split(`"${path}?`)[1]?.split('"')[0].includes("zoom-step=20261222b")
   )
 ) {
   console.error("Whiteboard and correction buttons must use the shared zoom step once and use versioned imports.");

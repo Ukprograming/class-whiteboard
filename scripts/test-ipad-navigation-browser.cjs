@@ -26,16 +26,19 @@ async function verify(page, name, modal) {
   await level.tap();
   const start = await read(canvas);
   assert.equal(start.tool, "pen");
+  const startPercent = parseFloat(await level.innerText());
+  const nextPercent = startPercent - startPercent % 10 + 10;
   await page.tap(modal ? "#modalZoomIn" : "#zoomInBtn");
   const plus = await read(canvas);
-  near(plus.scale, start.scale * 1.05, 1e-6);
+  assert.equal(plus.scale, nextPercent / 100);
   near(plus.center.x, start.center.x);
   near(plus.center.y, start.center.y);
   await page.tap(modal ? "#modalZoomOut" : "#zoomOutBtn");
   const back = await read(canvas);
-  near(back.scale, start.scale, 1e-6);
-  near(back.x, start.x);
-  near(back.y, start.y);
+  near(back.scale, Math.max((nextPercent - 10) / 100, Math.min(.2, start.scale)), 1e-6);
+  near(back.center.x, start.center.x);
+  near(back.center.y, start.center.y);
+  await level.tap();
   const box = await canvas.boundingBox();
   const x = Math.round(box.x + box.width * .54), y = Math.round(box.y + box.height * .5);
   assert(await canvas.evaluate((el, [x, y]) => getComputedStyle(el).touchAction === "none" &&
@@ -76,6 +79,12 @@ async function verify(page, name, modal) {
   near((y+20-box.y-zoom.y)/zoom.scale, (y-box.y-start.y)/start.scale);
   assert.deepEqual(zoom.changes, start.changes);
   assert.deepEqual(zoom.page, start.page);
+  const pinchPercent = parseFloat(await level.innerText());
+  await page.tap(modal ? "#modalZoomIn" : "#zoomInBtn");
+  const snapped = await read(canvas);
+  assert.equal(snapped.scale, (pinchPercent - pinchPercent % 10 + 10) / 100);
+  near(snapped.center.x, zoom.center.x);
+  near(snapped.center.y, zoom.center.y);
   await touch("touchstart", [[x,y]]);
   await touch("touchcancel", []);
   assert.deepEqual((await read(canvas)).changes, start.changes);
