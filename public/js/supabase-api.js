@@ -167,21 +167,8 @@ function normalizeStudentLoginId(value) {
   return String(value || "").trim().toLowerCase();
 }
 
-function isValidClassCode(value) {
-  return /^[A-Z0-9_-]{4,32}$/.test(normalizeClassCode(value));
-}
-
 function isValidStudentLoginId(value) {
-  return /^[a-z0-9_-]{1,24}$/.test(normalizeStudentLoginId(value));
-}
-
-function studentAuthEmail(classCode, studentLoginId) {
-  const normalizedClassCode = normalizeClassCode(classCode);
-  const normalizedStudentId = normalizeStudentLoginId(studentLoginId);
-  if (!isValidClassCode(normalizedClassCode) || !isValidStudentLoginId(normalizedStudentId)) {
-    throw new Error("クラスコードまたは生徒IDの形式が正しくありません。");
-  }
-  return `cw.${normalizedClassCode.toLowerCase()}.${normalizedStudentId}@students.class-whiteboard.local`;
+  return /^[a-z0-9_-]{1,24}(?:\.[0-9]{1,10})?$/.test(normalizeStudentLoginId(value));
 }
 
 export function createRealtimeBridge() {
@@ -1211,7 +1198,12 @@ async function getSessionOrThrow() {
 async function signInWithPasswordWithRateLimitRetry(credentials, options = {}) {
   const retryKey = String(options.retryKey || credentials.email || "auth");
   return runWithRateLimitRetry(
-    () => supabase.auth.signInWithPassword(credentials),
+    async () => {
+      if (!options.studentClient) return supabase.auth.signInWithPassword(credentials);
+      const { access_token, refresh_token } = await callFunction("student-login", credentials, { requireAuth: false });
+      if (!access_token || !refresh_token) throw new Error("ログイン情報を取得できませんでした。");
+      return options.studentClient.auth.setSession({ access_token, refresh_token });
+    },
     {
       maxAttempts: AUTH_RATE_LIMIT_MAX_ATTEMPTS,
       getDelayMs: (attempt) =>
@@ -1223,6 +1215,20 @@ async function signInWithPasswordWithRateLimitRetry(credentials, options = {}) {
       onRetry: options.onRateLimitRetry,
     }
   );
+}
+
+async function studentAccount(session) {
+  if (session?.user?.app_metadata?.role !== "student") return null;
+  const { data, error } = await supabase.from("students")
+    .select("id,account_login_id,display_name,classes!inner(class_code)")
+    .eq("auth_user_id", session.user.id).eq("active", true)
+    .order("created_at").order("id").limit(1).maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  return {
+    session, classCode: data.classes.class_code, studentLoginId: data.account_login_id,
+    displayName: data.display_name,
+  };
 }
 
 export const authApi = {
@@ -1246,136 +1252,93 @@ export const authApi = {
     return result;
   },
 
-  async signInStudent({
-    classCode,
-    studentLoginId,
-    password,
-    onInitialDelay,
-    onRateLimitRetry,
-  }) {
+  async signInStudent({ classCode, studentLoginId, password, onInitialDelay, onRateLimitRetry }) {
     assertSupabase();
-    const normalizedClassCode = normalizeClassCode(classCode);
-    const normalizedStudentLoginId = normalizeStudentLoginId(studentLoginId);
-    const email = studentAuthEmail(normalizedClassCode, normalizedStudentLoginId);
-    const loginKey = `${normalizedClassCode}:${normalizedStudentLoginId}`;
-    const initialDelayMs = deterministicSpreadDelay(
-      `auth:${loginKey}`,
-      STUDENT_AUTH_SPREAD_WINDOW_MS
-    );
+    const code = normalizeClassCode(classCode);
+    const login = normalizeStudentLoginId(studentLoginId);
+    if (!isValidStudentLoginId(login)) throw new Error("生徒IDの形式を確認してください。");
+    const loginKey = code ? `${code}:${login}` : login;
+    const initialDelayMs = deterministicSpreadDelay(`auth:${loginKey}`, STUDENT_AUTH_SPREAD_WINDOW_MS);
     onInitialDelay?.({ delayMs: initialDelayMs });
     await waitForRealtimeSpread(initialDelayMs);
-    const { data, error } = await signInWithPasswordWithRateLimitRetry(
-      { email, password },
-      { retryKey: loginKey, onRateLimitRetry }
-    );
-    if (error) {
-      if (isRateLimitError(error)) {
-        throw new Error("アクセスが集中しています。少し時間を置いてから、もう一度ログインしてください。");
-      }
-      throw new Error("クラスコード、生徒ID、またはパスワードが一致しません。表示名ではなく、先生が設定した生徒IDを入力してください。");
-    }
-
-    const { data: student, error: studentError } = await supabase
-      .from("students")
-      .select("id, class_id, student_login_id, display_name, active")
-      .eq("auth_user_id", data.user.id)
-      .eq("student_login_id", normalizedStudentLoginId)
-      .eq("active", true)
-      .maybeSingle();
-
-    const { data: klass, error: classError } = student
-      ? await supabase
-        .from("classes")
-        .select("id, class_code")
-        .eq("id", student.class_id)
-        .eq("class_code", normalizedClassCode)
-        .maybeSingle()
-      : { data: null, error: null };
-
-    if (studentError || classError || !student || !klass) {
-      await supabase.auth.signOut();
-      throw new Error("この生徒IDは、入力したクラスに登録されていません。先生から伝えられた情報を確認してください。");
-    }
-
-    saveStudentLoginHint({
-      classCode: klass.class_code,
-      studentLoginId: student.student_login_id,
+    const credentials = { studentLoginId: login, password };
+    if (code) credentials.classCode = code;
+    const { data, error } = await signInWithPasswordWithRateLimitRetry(credentials, {
+      studentClient: supabase, retryKey: loginKey, onRateLimitRetry,
     });
-
-    return {
-      ...data,
-      classCode: klass.class_code,
-      studentLoginId: student.student_login_id,
-      displayName: student.display_name,
-    };
+    if (error) throw new Error("ログインできませんでした。もう一度お試しください。");
+    try {
+      const account = await studentAccount(data.session);
+      if (!account) throw new Error("有効な生徒登録がありません。先生に確認してください。");
+      saveStudentLoginHint({ studentLoginId: account.studentLoginId, previousCode: code, previousId: login });
+      return { ...account, usedOldLogin: Boolean(code) };
+    } catch (error) {
+      await supabase.auth.signOut({ scope: "local" }).catch(() => {});
+      throw error;
+    }
   },
 
   async getStudentSession() {
     assertSupabase();
-    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-    if (sessionError) throw sessionError;
-    const session = sessionData.session;
-    if (!session || session.user?.app_metadata?.role !== "student") return null;
-
-    const { data: student, error: studentError } = await supabase
-      .from("students")
-      .select("id, class_id, student_login_id, display_name, active")
-      .eq("auth_user_id", session.user.id)
-      .eq("active", true)
-      .maybeSingle();
-    if (studentError) throw studentError;
-    if (!student) return null;
-
-    const { data: klass, error: classError } = await supabase
-      .from("classes")
-      .select("id, class_code")
-      .eq("id", student.class_id)
-      .maybeSingle();
-    if (classError) throw classError;
-    if (!klass) return null;
-
-    return {
-      session,
-      classCode: klass.class_code,
-      studentLoginId: student.student_login_id,
-      displayName: student.display_name,
-    };
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    return studentAccount(data.session);
   },
 
   async listStudentClasses() {
-    assertSupabase();
-    // RLS returns the signed-in registration plus verified links. Never match by name or ID.
+    const { user } = await getSessionOrThrow();
+    // RLS returns only the signed-in student's memberships and verified links.
     const { data, error } = await supabase.from("students")
-      .select("id,student_login_id,display_name,classes!inner(id,class_code,name,archived)")
+      .select("id,auth_user_id,student_login_id,display_name,classes!inner(id,class_code,name,archived)")
       .eq("active", true).eq("classes.archived", false).order("created_at");
     if (error) throw error;
     return data.map(row => ({
       ...row.classes, studentId: row.id, studentLoginId: row.student_login_id, displayName: row.display_name,
+      linked: row.auth_user_id !== user.id,
     }));
+  },
+
+  async joinStudentClass(classCode, separate = false) {
+    const { data, error } = await supabase.rpc("join_student_class", {
+      p_code: normalizeClassCode(classCode), p_separate: separate,
+    });
+    if (error) throw new Error("クラスに参加できませんでした。もう一度ログインしてください。");
+    if (data === "already_joined") throw new Error("このクラスにはすでに参加しています。");
+    if (data === "reset_pending") throw new Error("パスワードを再設定中です。少し待ってからお試しください。");
+    if (data === "conflict") return "conflict";
+    if (data !== "joined") throw new Error("クラスコードを確認し、先生にコードでの参加を許可してもらってください。");
   },
 
   async linkStudentClass({ classCode, studentLoginId, password }) {
     const main = await getSessionOrThrow();
-    const email = studentAuthEmail(classCode, studentLoginId);
-    // Keep the main login, realtime connection and stored session completely separate.
+    const code = normalizeClassCode(classCode);
+    const login = normalizeStudentLoginId(studentLoginId);
+    if (!code || !isValidStudentLoginId(login) || !password) throw new Error("追加するクラスのログイン情報を確認してください。");
+    // Verify the other login in a disposable client. Never replace the main session.
     const second = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
       auth: { storageKey: crypto.randomUUID(), persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     });
-    const { data, error } = await second.auth.signInWithPassword({ email, password });
-    if (error) throw new Error("追加するクラスのクラスコード、生徒ID、パスワードを確認してください。");
+    let result;
+    try {
+      result = await signInWithPasswordWithRateLimitRetry(
+        { classCode: code, studentLoginId: login, password }, { studentClient: second, retryKey: code + ":" + login });
+    } catch {
+      throw new Error("追加するクラスのクラスコード、生徒ID、パスワードを確認してください。");
+    }
+    if (result.error || !result.data?.user) throw new Error("ログイン情報を確認してください。");
     try {
       const { data: registration, error: registrationError } = await second.from("students")
-        .select("id,classes!inner(class_code)")
-        .eq("auth_user_id", data.user.id).eq("active", true)
-        .eq("student_login_id", normalizeStudentLoginId(studentLoginId))
-        .eq("classes.class_code", normalizeClassCode(classCode)).eq("classes.archived", false)
-        .maybeSingle();
-      if (registrationError || !registration) throw new Error("追加できる生徒登録を確認できませんでした。");
+        .select("id,account_login_id,student_login_id,classes!inner(class_code)")
+        .eq("auth_user_id", result.data.user.id).eq("active", true)
+        .eq("classes.class_code", code).eq("classes.archived", false).maybeSingle();
+      if (registrationError || !registration || ![registration.student_login_id, registration.account_login_id].includes(login)) {
+        throw new Error("追加できる生徒登録を確認できませんでした。");
+      }
       const issued = await second.rpc("student_class_link", { action: "issue", proof: main.user.id });
-      if (issued.error || !issued.data) throw new Error("連携を開始できません。クラスの登録状況とサーバーの更新状況を確認してください。");
+      if (issued.error || !issued.data) throw new Error("連携を開始できません。クラスの登録状況を確認してください。");
       const joined = await supabase.rpc("student_class_link", { action: "join", proof: issued.data });
       if (joined.error) throw new Error("すでに連携済みのアカウントや同じクラスは追加できません。");
-      saveStudentLoginHint({ classCode: normalizeClassCode(classCode), studentLoginId: normalizeStudentLoginId(studentLoginId) });
+      saveStudentLoginHint({ studentLoginId: registration.account_login_id, previousCode: code, previousId: login });
     } finally {
       await second.auth.signOut({ scope: "local" }).catch(() => {});
     }
@@ -1426,7 +1389,9 @@ async function callFunction(name, body, options = {}) {
 
   const json = await response.json().catch(() => ({}));
   if (!response.ok || json.ok === false) {
-    throw new Error(json.message || `Function ${name} failed.`);
+    const error = new Error(json.message || `Function ${name} failed.`);
+    error.status = response.status;
+    throw error;
   }
   return json;
 }
@@ -1439,10 +1404,16 @@ export const managementApi = {
     assertSupabase();
     const { data, error } = await supabase
       .from("classes")
-      .select("id, class_code, name, archived, created_at")
+      .select("id, class_code, name, archived, created_at, code_join_enabled")
       .order("created_at", { ascending: false });
     if (error) throw error;
     return data || [];
+  },
+  async setCodeJoin(classId, enabled) {
+    const { data, error } = await supabase.from("classes").update({ code_join_enabled: enabled })
+      .eq("id", classId).select("code_join_enabled").single();
+    if (error) throw new Error("コード参加の設定を保存できませんでした。");
+    return data.code_join_enabled;
   },
   createStudent(payload) {
     return callFunction("create-student", payload);
@@ -1451,7 +1422,7 @@ export const managementApi = {
     assertSupabase();
     const { data, error } = await supabase
       .from("students")
-      .select("id, student_login_id, display_name, active")
+      .select("id, student_login_id, account_login_id, display_name, active")
       .eq("class_id", classId)
       .order("student_login_id", { ascending: true });
     if (error) throw error;
@@ -2420,26 +2391,19 @@ export function getStudentLoginHints() {
   try {
     const raw = localStorage.getItem(STUDENT_HINTS_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? parsed.filter(item => item && isValidStudentLoginId(item.studentLoginId)) : [];
   } catch {
     return [];
   }
 }
 
 export function saveStudentLoginHint(hint) {
-  const classCode = normalizeClassCode(hint.classCode);
   const studentLoginId = normalizeStudentLoginId(hint.studentLoginId);
-  if (!classCode || !studentLoginId) return;
-
-  const current = getStudentLoginHints().filter(
-    (item) => !(item.classCode === classCode && item.studentLoginId === studentLoginId)
-  );
-  current.unshift({
-    classCode,
-    studentLoginId,
-    label: `${classCode} / ${studentLoginId}`,
-    savedAt: new Date().toISOString(),
-  });
+  if (!isValidStudentLoginId(studentLoginId)) return;
+  const current = getStudentLoginHints().filter(item => item.classCode
+    ? !(item.classCode === hint.previousCode && item.studentLoginId === hint.previousId)
+    : item.studentLoginId !== studentLoginId);
+  current.unshift({ studentLoginId, savedAt: new Date().toISOString() });
   try {
     localStorage.setItem(STUDENT_HINTS_KEY, JSON.stringify(current.slice(0, 20)));
   } catch {

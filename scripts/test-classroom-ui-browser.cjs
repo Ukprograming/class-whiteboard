@@ -61,7 +61,7 @@ async function run(){
       if(role==='login'){
         await check(role,'#studentLoginForm button, #studentLoginForm input');
         await page.keyboard.press('Tab');
-        assert.equal(await page.evaluate(()=>document.activeElement.id),'loginClassCode');
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'loginNickname');
         await shot('login-focus');
         for(let i=0;i<9;i++){
           await page.keyboard.press('Tab');

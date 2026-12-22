@@ -14,8 +14,8 @@
       "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
   </script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-  <link href="./clear-blue.css?v=20260930-header-mode-chat&amp;classroom-ui=20261221&amp;zoom-step=20261222" rel="stylesheet" />
-  <link href="./class-library.css?v=20261221-files1" rel="stylesheet" />
+  <link href="./clear-blue.css?v=20260930-header-mode-chat&amp;classroom-ui=20261221&amp;zoom-step=20261222&amp;accounts=20261222" rel="stylesheet" />
+  <link href="./class-library.css?v=20261222-accounts1" rel="stylesheet" />
   <script type="module" src="./js/clear-blue-ui.js?v=20260918-controls&amp;classroom-ui=20261221"></script>
 </head>
 
@@ -707,7 +707,7 @@
 
         <section class="class-management-section">
           <h3>生徒を追加</h3>
-          <p class="class-management-guide">生徒に渡すログイン情報は「対象クラスのクラスコード・生徒ID・初期パスワード」の3つです。表示名はログインには使いません。</p>
+          <p class="class-management-guide">新規登録の生徒には、登録後に表示される生徒IDと初期パスワードを伝えてください。同じIDがある場合は末尾に番号が付きます。</p>
           <form id="classManagementCreateStudentForm" class="class-management-form">
             <label>対象クラス<select id="classManagementClassSelect" required></select></label>
             <label>生徒ID（ログイン用）<input id="classManagementStudentLoginId" required maxlength="24" pattern="[A-Za-z0-9_\-]+" autocomplete="off" placeholder="例：s001" /></label>
@@ -715,6 +715,10 @@
             <label>初期パスワード<input id="classManagementStudentPassword" type="password" required minlength="8" autocomplete="new-password" placeholder="8文字以上" /></label>
             <button type="submit" class="share-btn">生徒を追加</button>
           </form>
+          <div class="class-code-join">
+            <label><input id="classCodeJoinEnabled" type="checkbox" disabled /> 対象クラスへのコード参加を許可する</label>
+            <p class="class-management-guide">オンにすると、ログイン済みの生徒はクラスコードだけで参加できます。受付が終わったらオフにしてください。</p>
+          </div>
           <div class="class-management-bulk-import">
             <div>
               <h4>Excelで一括登録</h4>
@@ -781,7 +785,7 @@
       <form id="deleteStudentsForm" class="delete-students-form">
         <div class="modal-body">
           <p id="deleteStudentsWarning" class="delete-students-warning">
-            この操作は取り消せません。生徒のアカウント、保存済みボード、画像など、生徒フォルダ内のデータを完全に削除します。
+            このクラスの登録、保存済みボード、画像などを完全に削除します。他クラスでも使うアカウントと他クラスのファイルは残ります。この操作は取り消せません。
           </p>
           <div id="deleteStudentsSummary" class="delete-students-summary"></div>
           <label class="delete-students-password-label" for="deleteStudentsTeacherPassword">
@@ -952,7 +956,7 @@
   <script src="./js/local-config-loader.js"></script>
   <script src="./js/legacy-socket-loader.js"></script>
   <!-- モジュール -->
-  <script type="module" src="./js/teacher.js?v=monitor-sync-20260819-modal-image-viewport-20260822-draw-style-20260824-modal-tools-20260824&amp;highlighter-settings=20260824&amp;png-stamps=20260824&amp;realtime-scale=20260902&amp;asset-lifecycle=20260824&amp;realtime-duplex=20260824&amp;session-recovery=20260824&amp;eraser-hit=20260825&amp;student-delete=20260826&amp;timer-tool=20260826&amp;table-tool=20260901b&amp;forms=20260830b&amp;student-bulk-import=20260831b&amp;form-privacy=20260831&amp;form-excel-history=20260831&amp;form-images=20260901&amp;youtube=20260831b&amp;assignments=20260901b&amp;camera-tool=20260902b&amp;edit-selection=20260902&amp;history-delete=20260904&amp;new-board=20260904b&amp;auth-singleton=20260904&amp;media-file=20260904&amp;mode-presence=20260905&amp;auth-load=20260905&amp;pdf-render=20260905&amp;insert-auto-select=20260905&amp;zoom-step=20261222&amp;media-background=20260910&amp;media-upload=20260911&amp;ruled-spacing=20260911&amp;word-count=20260911b&amp;text-live=20260929&amp;tooltip=20260929&delete-sync=20260911&amp;security-reliability=20260912&amp;production-fixes=20260915&amp;draft-recovery=20260915&amp;text-layout=20260916&amp;redo-login=20260917&amp;clear-blue=20260917&amp;independent-controls=20260918&amp;laser=20260922&amp;compact-pages=20260923&amp;shape-recognition=20260924c&amp;arrow-tip=20260924&amp;stamp-refresh=20260924&amp;management-delete=20260928&amp;teacher-mode-position=20260929&monitor-recovery=20260929&amp;student-tiles=20260930&amp;camera-layout=20260930&amp;notebook-modal=20261023&amp;modal-student-name=20261117&amp;individual-boards=20261221&amp;classroom-ui=20261221&amp;library=20261221-files1"></script>
+  <script type="module" src="./js/teacher.js?v=monitor-sync-20260819-modal-image-viewport-20260822-draw-style-20260824-modal-tools-20260824&amp;highlighter-settings=20260824&amp;png-stamps=20260824&amp;realtime-scale=20260902&amp;asset-lifecycle=20260824&amp;realtime-duplex=20260824&amp;session-recovery=20260824&amp;eraser-hit=20260825&amp;student-delete=20260826&amp;timer-tool=20260826&amp;table-tool=20260901b&amp;forms=20260830b&amp;student-bulk-import=20260831b&amp;form-privacy=20260831&amp;form-excel-history=20260831&amp;form-images=20260901&amp;youtube=20260831b&amp;assignments=20260901b&amp;camera-tool=20260902b&amp;edit-selection=20260902&amp;history-delete=20260904&amp;new-board=20260904b&amp;auth-singleton=20260904&amp;media-file=20260904&amp;mode-presence=20260905&amp;auth-load=20260905&amp;pdf-render=20260905&amp;insert-auto-select=20260905&amp;zoom-step=20261222&amp;media-background=20260910&amp;media-upload=20260911&amp;ruled-spacing=20260911&amp;word-count=20260911b&amp;text-live=20260929&amp;tooltip=20260929&delete-sync=20260911&amp;security-reliability=20260912&amp;production-fixes=20260915&amp;draft-recovery=20260915&amp;text-layout=20260916&amp;redo-login=20260917&amp;clear-blue=20260917&amp;independent-controls=20260918&amp;laser=20260922&amp;compact-pages=20260923&amp;shape-recognition=20260924c&amp;arrow-tip=20260924&amp;stamp-refresh=20260924&amp;management-delete=20260928&amp;teacher-mode-position=20260929&monitor-recovery=20260929&amp;student-tiles=20260930&amp;camera-layout=20260930&amp;notebook-modal=20261023&amp;modal-student-name=20261117&amp;individual-boards=20261221&amp;classroom-ui=20261221&amp;library=20261222-accounts1"></script>
 </body>
 
 </html>

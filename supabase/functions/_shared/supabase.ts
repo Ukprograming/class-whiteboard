@@ -69,10 +69,3 @@ export function isValidClassCode(value: string) {
 export function isValidStudentLoginId(value: string) {
   return /^[a-z0-9_-]{1,24}$/.test(value);
 }
-
-export function studentAuthEmail(classCode: string, studentLoginId: string) {
-  if (!isValidClassCode(classCode) || !isValidStudentLoginId(studentLoginId)) {
-    throw new Error("Invalid class code or student login ID format");
-  }
-  return `cw.${classCode.toLowerCase()}.${studentLoginId}@students.class-whiteboard.local`;
-}

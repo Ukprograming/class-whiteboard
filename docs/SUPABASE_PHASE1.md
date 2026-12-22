@@ -62,6 +62,7 @@ set it explicitly if your local or deployment environment needs it.
 3. Deploy Edge Functions:
    - `teacher-signup`
    - `create-class`
+   - `student-login` (deploy using `supabase functions deploy student-login --no-verify-jwt` for pre-session password login)
    - `create-student`
    - `reset-student-password`
    - `delete-students`
@@ -96,8 +97,7 @@ Student login field mapping:
 
 | Teacher management field | Student login field |
 | --- | --- |
-| Selected class's class code | クラスコード |
-| 生徒ID（ログイン用） | 生徒ID |
+| 生徒ID shown in the roster after registration | 生徒ID |
 | 初期パスワード | パスワード |
 | 表示名（画面表示用） | Not entered at login |
 
@@ -105,9 +105,10 @@ Student login field mapping:
 
 - Teachers sign in with email and password.
 - New teacher signup requires the teacher invite code.
-- Students are created by a teacher for a specific class.
-- Students sign in with class code, student ID, and password.
-- The browser stores only class code and student ID hints for students.
+- Teachers create student accounts with an initial class. One account may join other classes by code while the teacher has enabled enrollment.
+- Students sign in with the assigned student ID and password. Duplicate legacy IDs receive a numeric suffix. The previous class code, roster ID and password also work under 「以前のログイン情報を使う」.
+- The browser stores the assigned ID as a login hint. Successful use of an old saved class and roster ID replaces that hint.
+- Class rosters keep the original `students.id` as file owner. Link independent registrations only after authenticating both accounts. Deploy the updated student creation, password reset and deletion functions before allowing additional enrollments.
 - Student passwords are never stored locally and must be typed every time.
 
 ## Storage Model

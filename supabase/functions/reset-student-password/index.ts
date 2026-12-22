@@ -22,17 +22,13 @@ Deno.serve(async (req) => {
       return jsonResponse({ ok: false, message: "studentId and password(8+ chars) are required" }, 400);
     }
 
-    const { data: student, error: studentError } = await admin
-      .from("students")
-      .select("auth_user_id, class_id, classes!inner(teacher_id)")
-      .eq("id", studentId)
-      .maybeSingle();
-
-    if (studentError || !student || student.classes.teacher_id !== userData.user.id) {
-      return jsonResponse({ ok: false, message: "Student not found for this teacher" }, 404);
+    const { data: uid, error: lookupError } = await admin.rpc("begin_student_password_reset", {
+      p_student_id: studentId, p_teacher_id: userData.user.id,
+    });
+    if (lookupError || !uid) {
+      return jsonResponse({ ok: false, message: "再設定できません。他の先生のクラスにも参加している場合は管理者に依頼してください。再試行は2分後にできます。" }, 403);
     }
-
-    const { error } = await admin.auth.admin.updateUserById(student.auth_user_id, {
+    const { error } = await admin.auth.admin.updateUserById(uid, {
       password,
     });
 

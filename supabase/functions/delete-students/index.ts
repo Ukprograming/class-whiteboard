@@ -173,16 +173,16 @@ Deno.serve(async (req) => {
 
     for (const student of students) {
       try {
-        const { error: queueError } = await admin.rpc("enqueue_student_storage_cleanup", {
+        const { data: lastUserId, error: queueError } = await admin.rpc("remove_student_membership", {
           p_teacher_id: teacher.id,
           p_student_id: student.id,
         });
         if (queueError) throw queueError;
-        const { error: deleteUserError } = await admin.auth.admin.deleteUser(
-          student.auth_user_id,
-          false,
-        );
-        if (deleteUserError) throw deleteUserError;
+        if (lastUserId) {
+          if (lastUserId !== student.auth_user_id) throw new Error("Student account changed");
+          const { error: deleteUserError } = await admin.auth.admin.deleteUser(lastUserId, false);
+          if (deleteUserError) throw deleteUserError;
+        }
 
         const { data: remainingStudent, error: verifyDeleteError } = await admin
           .from("students")

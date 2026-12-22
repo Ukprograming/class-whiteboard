@@ -131,40 +131,76 @@ export function createClassLibrary(options) {
   function addClass() {
     const dialog = element("dialog", "lib-link");
     const form = element("form");
-    form.append(element("h2", "", "クラスを追加"),
-      element("p", "", "自分の別のクラスのログイン情報を入力します。連携後は、どちらでログインしても両方のファイルを開けます。"));
+    const guide = element("p");
+    const credentials = element("div");
+    form.append(element("h2", "", "クラスを追加"), guide);
     for (const [name, label] of [["classCode","クラスコード"],["studentLoginId","生徒ID"],["password","パスワード"]]) {
       const field = element("label", "", label);
       const input = element("input");
       input.name = name;
-      input.required = true;
+      input.required = name === "classCode";
       input.autocomplete = "off";
       input.autocapitalize = "none";
       if (name === "password") input.type = "password";
       field.append(input);
-      form.append(field);
+      (name === "classCode" ? form : credentials).append(field);
     }
+    form.append(credentials);
     const status = message("");
     const actions = element("div", "lib-actions");
-    const submit = element("button", "lib-action primary", "連携して追加");
+    const submit = element("button", "lib-action primary");
+    let conflictCode = "";
+    form.elements.classCode.addEventListener("input", () => {
+      if (conflictCode) setLinkMode(false);
+    });
     const cancel = button("キャンセル", () => dialog.close());
+    const toggle = button("", () => {
+      setLinkMode(credentials.hidden);
+      (credentials.hidden ? form.elements.classCode : form.elements.studentLoginId).focus();
+    }, "lib-switch");
+    function setLinkMode(linking) {
+      conflictCode = "";
+      credentials.hidden = !linking;
+      for (const field of credentials.querySelectorAll("input")) {
+        field.required = linking;
+        field.disabled = !linking;
+        field.value = "";
+      }
+      guide.textContent = linking
+        ? "自分の別の登録で使っていた情報を入力します。連携すると、どちらのログインでも双方のクラスのファイルを開けます。"
+        : "先生から教わったクラスコードを入力してください。すでにそのクラスに自分のファイルがある場合は、別のアカウントを連携してください。";
+      toggle.textContent = linking ? "クラスコードだけで参加" : "別のアカウントを連携";
+      submit.textContent = linking ? "連携して追加" : "参加する";
+      status.textContent = "";
+    }
+    setLinkMode(false);
     actions.append(cancel, submit);
     dialog.addEventListener("cancel", event => { if (submit.disabled) event.preventDefault(); });
-    form.append(status, actions);
+    form.append(toggle, status, actions);
     form.addEventListener("submit", async event => {
       event.preventDefault();
       if (submit.disabled) return;
-      cancel.disabled = submit.disabled = true;
+      toggle.disabled = cancel.disabled = submit.disabled = true;
       status.textContent = "確認中…";
       try {
-        await auth.linkStudentClass(Object.fromEntries(new FormData(form)));
+        if (credentials.hidden) {
+          const code = form.elements.classCode.value.trim();
+          const result = await auth.joinStudentClass(code, Boolean(conflictCode && conflictCode === code));
+          if (result === "conflict") {
+            conflictCode = code;
+            status.textContent = "同じIDの登録があります。自分の登録なら「別のアカウントを連携」を選んでください。別の生徒の登録なら、新しく参加できます。";
+            submit.textContent = "新しく参加";
+            return;
+          }
+        } else await auth.linkStudentClass(Object.fromEntries(new FormData(form)));
         dialog.close();
         await home();
       } catch (error) {
         form.elements.password.value = "";
-        form.elements.password.focus();
+        (credentials.hidden ? form.elements.classCode : form.elements.password).focus();
         status.textContent = error.message;
-        cancel.disabled = submit.disabled = false;
+      } finally {
+        toggle.disabled = cancel.disabled = submit.disabled = false;
       }
     });
     dialog.append(form);
@@ -184,6 +220,7 @@ export function createClassLibrary(options) {
     summary.prepend(icon("group"));
     summary.append(icon("chevron_right"));
     const actions = element("div", "lib-account-actions");
+    if (!teacher && options.loginId) actions.append(element("div", "lib-login-id", "生徒ID　" + options.loginId));
     actions.append(button("ログアウト", () => run(async () => {
       forgetClipboard();
       await auth.signOut();
@@ -198,14 +235,18 @@ export function createClassLibrary(options) {
     const grid = element("div", "lib-grid lib-classes");
     grid.append(message("クラスを読み込み中…"));
     root.append(bar, title, grid);
+    if (!teacher && options.usedOldLogin) {
+      title.after(element("p", "lib-login-notice", "次回からは生徒ID「" + options.loginId + "」とパスワードでログインできます。"));
+      options.usedOldLogin = false;
+    }
     replaceMaterialIcons(root);
     try {
       const classes = (await options.getClasses()).filter(c => !c.archived);
       if (token !== revision) return;
       grid.replaceChildren();
-      if (!teacher && classes.length > 1) {
+      if (!teacher && classes.some(klass => klass.linked)) {
         actions.prepend(button("このログインの連携を解除", () => run(async () => {
-          if (!confirm("今回ログインしたクラスを連携から外します。ファイルは残り、元のログイン情報で開けます。")) return;
+          if (!confirm("今回のログインと別のアカウントとの連携を解除します。各アカウントの参加クラスとファイルは残ります。")) return;
           await auth.unlinkStudentClass();
           await home();
         })));

@@ -494,6 +494,16 @@ body.notebook-panel-expanded .student-notebook-layout { padding: 0; }
 #studentLoginForm .password-input-wrap input { padding-right: 52px; }
 #studentLoginForm button[type="submit"] { min-height: 44px; margin-top: 0; padding: 10px 14px; }
 #studentLoginMessage:empty { display: none; }
+.class-code-join { margin-top: 16px; }
+.class-code-join label { display: flex; gap: 10px; align-items: center; min-height: 44px; cursor: pointer; font-weight: 600; }
+.class-code-join input[type=checkbox] { width: 20px; height: 20px; flex: none; accent-color: var(--cw-accent); }
+.class-management-student-identity span { overflow-wrap: anywhere; }
+#studentLoginForm [hidden] { display: none; }
+#studentLoginForm #loginLegacyToggle {
+  background: transparent; border: 0; box-shadow: none; color: var(--cw-accent-strong); cursor: pointer;
+  font-size: 14px; font-weight: 600; margin: 0; padding: 6px; min-height: 36px;
+  text-decoration: underline; text-underline-offset: 4px;
+}
 
 @media (max-height: 650px), (max-width: 380px) {
   #studentLoginOverlay .login-box { padding: 16px; }

@@ -2,7 +2,7 @@
 import { initBoardUI } from "./board-ui.js?v=tool-settings-20260818c&draw-style=20260824&highlighter-settings=20260824&png-stamps=20260824&modal-tool-scope=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&forms=20260830b&youtube=20260831b&camera-tool=20260902b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&insert-auto-select=20260905&zoom-step=20261222&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911b&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&independent-controls=20260918&laser=20260922&compact-pages=20260923&shape-recognition=20260924c&stamp-refresh=20260924&monitor-recovery=20260929&camera-layout=20260930&individual-boards=20261221&classroom-ui=20261221&library=20261221";
 import { Whiteboard } from "./whiteboard.js?v=tool-settings-20260818c&draw-style=20260824&modal-highlighter-width=20260824&asset-lifecycle=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&youtube=20260831b&multi-select=20260901b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&laser=20260922&shape-recognition=20260924c&arrow-tip=20260924&stamp-refresh=20260924&monitor-recovery=20260929&individual-boards=20261221&classroom-ui=20261221&library=20261221&zoom-step=20261222";
 import { renderStampPalette } from "./stamps.js?v=png-reaction-stamps-20260824&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&stamp-refresh=20260924";
-import { assignmentApi, authApi, boardApi, createRealtimeBridge, managementApi, supabaseEnabled } from "./supabase-api.js?v=monitor-sync-20260819&realtime-scale=20260902&realtime-duplex=20260824&session-recovery=20260824&student-delete=20260826&forms=20260830&assignments=20260831&history-delete=20260904&auth-singleton=20260904&mode-presence=20260905&auth-load=20260905&media-background=20260910&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&management-delete=20260928&monitor-recovery=20260929&notebook-modal=20261023&individual-boards=20261221&classroom-ui=20261221&library=20261221-files1";
+import { assignmentApi, authApi, boardApi, createRealtimeBridge, managementApi, supabaseEnabled } from "./supabase-api.js?v=monitor-sync-20260819&realtime-scale=20260902&realtime-duplex=20260824&session-recovery=20260824&student-delete=20260826&forms=20260830&assignments=20260831&history-delete=20260904&auth-singleton=20260904&mode-presence=20260905&auth-load=20260905&media-background=20260910&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&management-delete=20260928&monitor-recovery=20260929&notebook-modal=20261023&individual-boards=20261221&classroom-ui=20261221&library=20261222-accounts1";
 import {
   canAcceptTeacherBoardSnapshot,
   isMatchingMonitorRequest,
@@ -15,7 +15,7 @@ import {
   saveTeacherClassHints,
   setSelectedTeacherClass,
 } from "./teacher-class-storage.js?v=teacher-auth-split-20260712&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&management-delete=20260928";
-import { initTeacherForms } from "./teacher-forms.js?v=forms-20260830b&form-privacy=20260831&form-excel-history=20260831&form-images=20260901&history-delete=20260904&auth-singleton=20260904&auth-load=20260905&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&individual-boards=20261221&classroom-ui=20261221&library=20261221-files1";
+import { initTeacherForms } from "./teacher-forms.js?v=forms-20260830b&form-privacy=20260831&form-excel-history=20260831&form-images=20260901&history-delete=20260904&auth-singleton=20260904&auth-load=20260905&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&individual-boards=20261221&classroom-ui=20261221&library=20261222-accounts1";
 import { replaceMaterialIcons } from "./ui-icons.js?v=forms-20260830b&assignments=20260831&camera-tool=20260902b&media-file=20260904&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&redo-login=20260917&clear-blue=20260917&classroom-ui=20261221";
 import { mergeAssignmentBoardRows } from "./assignment-utils.mjs?v=assignment-board-id-20260901&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
 import {
@@ -27,8 +27,8 @@ import {
   createTeacherDraftStore,
   normalizeTeacherDraftIdentity,
 } from "./teacher-draft-store.mjs?v=teacher-draft-recovery-20260915&draft-recovery=20260915&management-delete=20260928";
-import { initManagementDeletion } from "./management-deletion.js?v=20260928";
-import { createClassLibrary } from "./class-library.mjs?v=20261221-files1";
+import { initManagementDeletion } from "./management-deletion.js?v=20261222";
+import { createClassLibrary } from "./class-library.mjs?v=20261222-accounts1";
 
 async function requireSupabaseTeacher() {
   if (!supabaseEnabled) return null;
@@ -515,6 +515,7 @@ const classManagementCreateStudentForm = document.getElementById("classManagemen
 const classManagementClassName = document.getElementById("classManagementClassName");
 const classManagementClassCode = document.getElementById("classManagementClassCode");
 const classManagementClassSelect = document.getElementById("classManagementClassSelect");
+const classCodeJoinEnabled = document.getElementById("classCodeJoinEnabled");
 const classManagementStudentLoginId = document.getElementById("classManagementStudentLoginId");
 const classManagementStudentName = document.getElementById("classManagementStudentName");
 const classManagementStudentPassword = document.getElementById("classManagementStudentPassword");
@@ -2520,6 +2521,7 @@ function setClassManagementStatus(message, isError = false) {
 
 function setClassManagementBusy(isBusy) {
   classManagementBusy = isBusy;
+  syncClassCodeJoin();
   document.getElementById("deleteClassBtn").disabled = isBusy || !managedClasses.length || !supabaseEnabled;
   document.getElementById("deleteTeacherAccountBtn").disabled = isBusy || !supabaseEnabled;
   [classManagementCreateClassForm, classManagementCreateStudentForm]
@@ -2649,10 +2651,37 @@ function openDeleteStudentsConfirmation() {
   window.setTimeout(() => deleteStudentsTeacherPassword?.focus(), 0);
 }
 
+function syncClassCodeJoin() {
+  if (!classCodeJoinEnabled) return;
+  const klass = managedClasses.find(item => item.id === classManagementClassSelect?.value);
+  classCodeJoinEnabled.disabled = classManagementBusy || !klass || klass.archived;
+  classCodeJoinEnabled.checked = Boolean(klass?.code_join_enabled);
+}
+
+classCodeJoinEnabled?.addEventListener("change", async () => {
+  const klass = managedClasses.find(item => item.id === classManagementClassSelect.value);
+  if (!klass || classManagementBusy) return;
+  const enabled = classCodeJoinEnabled.checked;
+  setClassManagementBusy(true);
+  try {
+    klass.code_join_enabled = await managementApi.setCodeJoin(klass.id, enabled);
+    setClassManagementStatus(klass.code_join_enabled
+      ? `「${klass.name}」への参加を受け付けています。クラスコードは ${klass.class_code} です。`
+      : `「${klass.name}」のコード参加を終了しました。参加済みの生徒は引き続き利用できます。`);
+  } catch (error) {
+    setClassManagementStatus(error.message, true);
+  } finally {
+    setClassManagementBusy(false);
+  }
+});
+
 async function renderManagedStudents() {
+  syncClassCodeJoin();
   if (!classManagementStudentList || !classManagementClassSelect?.value) return;
   classManagementStudentList.innerHTML = '<p class="class-management-empty">読み込み中…</p>';
-  const students = await managementApi.listStudents(classManagementClassSelect.value);
+  const classId = classManagementClassSelect.value;
+  const students = await managementApi.listStudents(classId);
+  if (classId !== classManagementClassSelect.value) return;
   managedStudents = students;
   const visibleIds = new Set(students.map((student) => student.id));
   for (const studentId of selectedManagedStudentIds) {
@@ -2669,7 +2698,7 @@ async function renderManagedStudents() {
     <div class="class-management-student-row">
       <label class="class-management-student-identity">
         <input type="checkbox" data-managed-student-id="${student.id}" ${selectedManagedStudentIds.has(student.id) ? "checked" : ""} aria-label="${escapeHtml(student.display_name)}を選択" />
-        <span><strong>${escapeHtml(student.display_name)}</strong><span>${escapeHtml(student.student_login_id)}</span></span>
+        <span><strong>${escapeHtml(student.display_name)}</strong><span>生徒ID　${escapeHtml(student.account_login_id || student.student_login_id)}</span></span>
       </label>
       <button type="button" class="icon-btn-text" data-reset-student-id="${student.id}" data-reset-student-name="${escapeHtml(student.display_name)}">パスワード再設定</button>
     </div>
@@ -2771,6 +2800,7 @@ if (classManagementBackdrop) {
 }
 if (classManagementRefreshBtn) classManagementRefreshBtn.addEventListener("click", () => void refreshClassManagement());
 if (classManagementClassSelect) classManagementClassSelect.addEventListener("change", () => {
+  setClassManagementStatus("選択したクラスの参加設定と生徒を管理できます。");
   resetStudentImport();
   selectedManagedStudentIds.clear();
   updateManagedStudentSelectionControls();
@@ -2829,6 +2859,7 @@ if (classManagementStudentImportBtn) {
     setClassManagementBusy(true);
     const failures = [];
     let registeredCount = 0;
+    const assignedIds = [];
 
     for (let index = 0; index < rowsToRegister.length; index += 1) {
       const row = rowsToRegister[index];
@@ -2836,12 +2867,15 @@ if (classManagementStudentImportBtn) {
         classManagementStudentImportSummary.textContent = `${rowsToRegister.length}人中 ${index + 1}人目を登録しています…`;
       }
       try {
-        await managementApi.createStudent({
+        const result = await managementApi.createStudent({
           classCode: selectedClass.class_code,
           studentLoginId: row.studentLoginId,
           displayName: row.displayName,
           password: row.password,
         });
+        if (result.student.account_login_id !== row.studentLoginId) {
+          assignedIds.push(`${row.rowNumber}行目　${result.student.account_login_id}`);
+        }
         registeredCount += 1;
       } catch (error) {
         failures.push({
@@ -2871,6 +2905,9 @@ if (classManagementStudentImportBtn) {
         summary: `「${sourceFileName}」から${registeredCount}人を「${selectedClass.name}」へ登録しました。`,
       });
       setClassManagementStatus(`${registeredCount}人の生徒を一括登録しました。`);
+    }
+    if (assignedIds.length && classManagementStudentImportSummary) {
+      classManagementStudentImportSummary.textContent += "　次の生徒には番号付きの生徒IDを伝えてください。 " + assignedIds.join("、");
     }
     setClassManagementBusy(false);
   });
@@ -2931,7 +2968,7 @@ if (classManagementCreateStudentForm) {
       classManagementStudentName.value = "";
       classManagementStudentPassword.value = "";
       setClassManagementStatus(
-        `「${result.student.display_name}」を追加しました。生徒に伝える情報: クラスコード ${selectedClass.class_code} / 生徒ID ${loginStudentId.toLowerCase()} / 初期パスワード ${initialPassword}`
+        `「${result.student.display_name}」を追加しました。生徒ID「${result.student.account_login_id}」と設定した初期パスワードを伝えてください。`
       );
       await renderManagedStudents();
     } catch (error) {
@@ -2957,7 +2994,7 @@ if (classManagementStudentList) {
   classManagementStudentList.addEventListener("click", async (event) => {
     const button = event.target.closest("[data-reset-student-id]");
     if (!button) return;
-    const password = window.prompt(`${button.dataset.resetStudentName} さんの新しいパスワード（8文字以上）`);
+    const password = window.prompt(`${button.dataset.resetStudentName} さんの新しいパスワード（8文字以上）\n同じアカウントの全クラスに反映されます。別のアカウントとの連携は解除されます。`);
     if (!password) return;
     if (password.length < 8) {
       setClassManagementStatus("パスワードは8文字以上にしてください。", true);

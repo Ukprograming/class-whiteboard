@@ -32,8 +32,8 @@ assert.equal(visibleItems(filtered,{view:"recent"})[0].fileId,"2");
 assert.equal(visibleItems(filtered,{keyword:"未使用"})[0],empty);
 assert.equal(filtered.counts.get("未使用") || 0,0);
 
-const a = {id:"a",auth_user_id:"user-a",class_id:"A",student_login_id:"01",display_name:"同名",active:true};
-const b = {id:"b",auth_user_id:"user-b",class_id:"B",student_login_id:"02",display_name:"同名",active:true};
+const a = {id:"a",auth_user_id:"user-a",class_id:"A",student_login_id:"01",account_login_id:"01",display_name:"同名",active:true};
+const b = {id:"b",auth_user_id:"user-b",class_id:"B",student_login_id:"02",account_login_id:"02.2",display_name:"同名",active:true};
 const classes = [a,b].map(({class_id:id})=>({id,class_code:"CLS"+id,name:id,archived:false}));
 const user = s => ({id:s.auth_user_id,app_metadata:{role:"student"}});
 const storage = new Map();
@@ -43,10 +43,11 @@ function sdk(second) {
   const me=second?b:a;
   return {
     auth:{
-      async signInWithPassword({email,password}){
+      async setSession({access_token,refresh_token}){
         loginCount++;
-        assert.equal(email,"cw.cls"+me.class_id.toLowerCase()+"."+me.student_login_id+"@students.class-whiteboard.local");
-        return password==="invalid"?{error:true}:{data:{user:user(me)}};
+        assert.equal(access_token,me.auth_user_id);
+        assert.equal(refresh_token,"fixture-refresh");
+        return {data:{user:user(me),session:{user:user(me)}}};
       },
       async getSession(){return {data:{session:{user:user(me)}}};},
       async signOut({scope}){assert.equal(scope,"local");assert(second); disposed++;},
@@ -63,7 +64,7 @@ function sdk(second) {
         Array.from({length:205},(_,i)=>({id:String(i),owner_kind:"student",class_id:"B",student_id:"b",
           name:"保存済み"+i,folder_path:"単元/実験",snapshot_path:"students/b/legacy.json"}));
       return {
-        data:rows, select(){return this;},order(){return this;},limit(){return this;},
+        data:rows, select(){return this;},order(){return this;},limit(n){this.data=this.data.slice(0,n);return this;},
         is(key,v){this.data=this.data.filter(row=>(row[key]??null)===v);return this;},
         eq(key,v){this.data=this.data.filter(row=>key.split(".").reduce((o,k)=>o[k],row)===v);return this;},
         range(start,end){this.data=this.data.slice(start,end+1);return this;},
@@ -79,6 +80,15 @@ function sdk(second) {
 const context = vm.createContext({
   window:{location:{pathname:"student.html"},CLASS_WHITEBOARD_CONFIG:{supabaseUrl:"https://example.invalid",supabaseAnonKey:"fixture"}},
   crypto, localStorage, Blob, console, deterministicSpreadDelay:()=>0,waitForRealtimeSpread:async()=>{},
+  async fetch(url, request) {
+    assert.equal(url,"https://example.invalid/functions/v1/student-login");
+    const body = JSON.parse(request.body);
+    const primary = body.studentLoginId === "01";
+    if (primary) assert(!("classCode" in body));
+    else assert.equal(body.classCode,"CLSB");
+    if(body.password === "invalid") return Response.json({ok:false},{status:401});
+    return Response.json({ok:true,access_token:(primary?a:b).auth_user_id,refresh_token:"fixture-refresh"});
+  },
   runWithRateLimitRetry:action=>action(),
   createClient:(url,key,{auth})=>{
     if(!auth.persistSession){assert(!auth.autoRefreshToken && !auth.detectSessionInUrl);}
@@ -88,12 +98,16 @@ const context = vm.createContext({
 const source = read("supabase-api.js");
 vm.runInContext(source.slice(source.indexOf("const config = window.")).replace(/^export /gm,"")+"\nglobalThis.api={authApi, boardApi};",context);
 const {authApi,boardApi}=context.api;
-await authApi.signInStudent({classCode:"clsa",studentLoginId:"01",password:"primary-fixture"});
+const hintsKey="classWhiteboard.studentLoginHints.v1";
+storage.set(hintsKey,JSON.stringify([{classCode:"CLSB",studentLoginId:"02"}]));
+await authApi.signInStudent({studentLoginId:"01",password:"primary-fixture"});
 assert.equal((await authApi.listStudentClasses()).length,1);
 const link={classCode:"clsb",studentLoginId:"02",password:"second-fixture"};
 await assert.rejects(authApi.linkStudentClass({...link,password:"invalid"}));
 assert.equal((await authApi.listStudentClasses()).length,1);
 await authApi.linkStudentClass(link);
+assert.deepEqual(JSON.parse(storage.get(hintsKey)).map(h=>h.studentLoginId),["02.2","01"]);
+assert(!storage.get(hintsKey).includes("classCode"));
 assert.equal(disposed,1);
 assert(!JSON.stringify([...storage]).includes("fixture"));
 const count=loginCount;
@@ -101,6 +115,7 @@ assert.equal((await authApi.getStudentSession()).classCode,"CLSA");
 const items=await authApi.listStudentClasses();
 assert.equal(items.length,2);
 assert.equal(items[1].studentLoginId,"02");
+assert(items[1].linked && !items[0].linked);
 const scope={classCode:items[1].class_code,role:"student",studentId:items[1].studentId};
 const boards=await boardApi.listLibrary(scope);
 assert.equal(boards.length,205);
@@ -111,4 +126,4 @@ assert.equal(loginCount,count);
 await assert.rejects(boardApi.loadBoard({...scope,classCode:"CLSA",fileId:"0"}));
 await authApi.unlinkStudentClass();
 await assert.rejects(boardApi.listLibrary(scope));
-console.log("Class library passed: nested search, legacy sign-in, isolated account linking, roster, paged file listing, preview, load and unlink (local SDK fixture).");
+console.log("Class library passed: nested search, ID-only login, isolated account linking, roster, paged files, preview, load and unlink (local SDK fixture).");

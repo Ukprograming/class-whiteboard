@@ -10,14 +10,14 @@ import {
   createRealtimeBridge,
   getStudentLoginHints,
   supabaseEnabled,
-} from "./supabase-api.js?v=monitor-sync-20260819&realtime-scale=20260902&realtime-duplex=20260824&session-recovery=20260824&student-delete=20260826&forms=20260830&assignments=20260831&history-delete=20260904&auth-singleton=20260904&mode-presence=20260905&auth-load=20260905&media-background=20260910&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&management-delete=20260928&monitor-recovery=20260929&notebook-modal=20261023&individual-boards=20261221&classroom-ui=20261221&library=20261221-files1";
+} from "./supabase-api.js?v=monitor-sync-20260819&realtime-scale=20260902&realtime-duplex=20260824&session-recovery=20260824&student-delete=20260826&forms=20260830&assignments=20260831&history-delete=20260904&auth-singleton=20260904&mode-presence=20260905&auth-load=20260905&media-background=20260910&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&management-delete=20260928&monitor-recovery=20260929&notebook-modal=20261023&individual-boards=20261221&classroom-ui=20261221&library=20261222-accounts1";
 import { jitteredInterval } from "./realtime-load-control.js?v=realtime-scale-20260824&burst-control=20260905&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
-import { initStudentForms } from "./student-forms.js?v=forms-20260830&form-history=20260831&form-images=20260901&history-delete=20260904&auth-singleton=20260904&auth-load=20260905&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&individual-boards=20261221&classroom-ui=20261221&library=20261221-files1";
+import { initStudentForms } from "./student-forms.js?v=forms-20260830&form-history=20260831&form-images=20260901&history-delete=20260904&auth-singleton=20260904&auth-load=20260905&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&individual-boards=20261221&classroom-ui=20261221&library=20261222-accounts1";
 import { replaceMaterialIcons } from "./ui-icons.js?v=forms-20260830b&assignments=20260831&camera-tool=20260902b&media-file=20260904&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&redo-login=20260917&clear-blue=20260917&classroom-ui=20261221";
 import { chooseNewestStudentDraft } from "./student-draft-utils.mjs?v=draft-recovery-20260912&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
 
 // 共通ホワイトボード UI 初期化
-import { createClassLibrary } from "./class-library.mjs?v=20261221-files1";
+import { createClassLibrary } from "./class-library.mjs?v=20261222-accounts1";
 const whiteboard = initBoardUI();
 let studentLibrary;
 
@@ -759,6 +759,27 @@ function ensureStudentPasswordLoginControls() {
 if (studentLoginForm) {
   ensureStudentPasswordLoginControls();
 
+  // The old, unconfigured Express server still joins a classroom directly.
+  const legacyToggle = document.getElementById("loginLegacyToggle");
+  function setClassLogin(enabled) {
+    loginClassCodeInput.disabled = !enabled;
+    loginClassCodeInput.required = enabled;
+    loginClassCodeInput.closest("label").hidden = !enabled;
+    loginClassCodeInput.setCustomValidity("");
+    if (!enabled) loginClassCodeInput.value = "";
+    legacyToggle.setAttribute("aria-expanded", String(enabled));
+    legacyToggle.textContent = enabled ? "生徒IDとパスワードでログイン" : "以前のログイン情報を使う";
+  }
+  setClassLogin(!supabaseEnabled);
+  legacyToggle.hidden = !supabaseEnabled;
+  legacyToggle.addEventListener("click", () => {
+    if (studentLoginInProgress) return;
+    setClassLogin(loginClassCodeInput.disabled);
+    setStudentLoginMessage("");
+    loginSavedAccountSelect.value = "";
+    (loginClassCodeInput.disabled ? loginStudentIdInput : loginClassCodeInput).focus();
+  });
+
   // Keep browser focus inside the login form without opening the touch keyboard.
   const behindLogin = Array.from(document.body.children).filter(el =>
     el !== studentLoginOverlay && !el.inert && el.tagName !== "SCRIPT");
@@ -778,7 +799,7 @@ if (studentLoginForm) {
     if (!first) return;
     if (!event.shiftKey && !controls.includes(document.activeElement)) {
       event.preventDefault();
-      loginClassCodeInput.focus();
+      (loginClassCodeInput.disabled ? loginStudentIdInput : loginClassCodeInput).focus();
       return;
     }
     if (!controls.includes(document.activeElement) ||
@@ -789,21 +810,27 @@ if (studentLoginForm) {
   });
 
   if (loginSavedAccountSelect) {
-    const hints = getStudentLoginHints();
+    const hints = getStudentLoginHints().filter(item => supabaseEnabled || item.classCode);
     loginSavedAccountSelect.innerHTML = `<option value="">新しく入力する</option>`;
     if (loginSavedAccountLabel) loginSavedAccountLabel.hidden = hints.length === 0;
     hints.forEach((hint, index) => {
       const option = document.createElement("option");
       option.value = String(index);
-      option.textContent = hint.label || `${hint.classCode} / ${hint.studentLoginId}`;
+      option.textContent = hint.classCode ? `${hint.classCode} / ${hint.studentLoginId}` : hint.studentLoginId;
       loginSavedAccountSelect.appendChild(option);
     });
     loginSavedAccountSelect.addEventListener("change", () => {
-      if (!loginSavedAccountSelect.value) return;
+      setStudentLoginMessage("");
+      if (!loginSavedAccountSelect.value) {
+        setClassLogin(!supabaseEnabled);
+        loginClassCodeInput.value = loginStudentIdInput.value = loginStudentPasswordInput.value = "";
+        return;
+      }
       loginClassCodeInput.setCustomValidity("");
       loginStudentIdInput.setCustomValidity("");
       const hint = hints[Number(loginSavedAccountSelect.value)];
       if (!hint) return;
+      setClassLogin(Boolean(hint.classCode));
       if (loginClassCodeInput) loginClassCodeInput.value = hint.classCode || "";
       if (loginStudentIdInput) loginStudentIdInput.value = hint.studentLoginId || "";
       if (loginStudentPasswordInput) loginStudentPasswordInput.value = "";
@@ -821,13 +848,14 @@ if (studentLoginForm) {
     e.preventDefault();
     if (studentLoginInProgress) return;
 
-    const code = loginClassCodeInput.value.trim();
+    const code = loginClassCodeInput.disabled ? "" : loginClassCodeInput.value.trim();
     const studentLoginId = loginStudentIdInput.value.trim();
     const password = loginStudentPasswordInput ? loginStudentPasswordInput.value : "";
 
-    if (!code || !studentLoginId) {
-      const input = !code ? loginClassCodeInput : loginStudentIdInput;
-      input.setCustomValidity(!code ? "クラスコードを入力してください。" : "生徒IDを入力してください。");
+    const missingCode = !loginClassCodeInput.disabled && !code;
+    if (missingCode || !studentLoginId) {
+      const input = missingCode ? loginClassCodeInput : loginStudentIdInput;
+      input.setCustomValidity(missingCode ? "クラスコードを入力してください。" : "生徒IDを入力してください。");
       input.reportValidity();
       return;
     }
@@ -845,7 +873,7 @@ if (studentLoginForm) {
       if (supabaseEnabled) {
         try {
           signedInStudent = await authApi.signInStudent({
-            classCode: code,
+            ...(code ? { classCode: code } : {}),
             studentLoginId,
             password,
             onInitialDelay: ({ delayMs }) => {
@@ -883,6 +911,7 @@ async function showStudentClasses(account) {
   studentLoginOverlay.classList.add("hidden");
   studentLibrary = createClassLibrary({
     teacher: false, name: account.displayName || account.studentLoginId,
+    loginId: account.studentLoginId, usedOldLogin: account.usedOldLogin,
     auth: authApi, api: boardApi, board: whiteboard,
     getClasses: () => authApi.listStudentClasses(),
     async leave() {

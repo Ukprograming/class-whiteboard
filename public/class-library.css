@@ -36,6 +36,8 @@ body.chrome-hidden[data-library="files"] .class-library { top:60px }
 .lib-account summary .material-symbols-rounded:last-child { transform:rotate(90deg) }
 .lib-account-actions { position:absolute; top:calc(100% + 6px); right:0; z-index:1; padding:6px; background:white; border-radius:14px; box-shadow:var(--cw-shadow); width:max-content }
 .lib-account-actions button { display:flex; width:100%; border:none; box-shadow:none }
+.lib-login-id { padding:10px 14px; overflow-wrap:anywhere; max-width:min(70vw,320px) }
+.class-library .lib-login-notice { margin:0 0 20px; overflow-wrap:anywhere; color:var(--cw-accent-strong) }
 .lib-title { margin:24px 0; flex-wrap:wrap }
 .lib-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:clamp(12px,1.4vw,24px) }
 .lib-grid:has(> .lib-file) { grid-template-columns:repeat(6,minmax(0,1fr)); gap:clamp(8px,.9vw,16px) }
@@ -88,12 +90,15 @@ body.chrome-hidden[data-library="files"] .class-library { top:60px }
 .lib-caption :is(time,small) { font-size:13px; color:var(--cw-muted) }
 .lib-caption small { display:flex; align-items:center; gap:5px; overflow-wrap:anywhere }
 .lib-message { padding:18px 0; color:var(--cw-muted) }
-.lib-link { width:min(410px,90vw); padding:26px; border:1px solid var(--cw-line); border-radius:18px; box-shadow:var(--cw-shadow); color:var(--cw-text) }
+.lib-link { margin:auto; max-height:92dvh; width:min(410px,90vw); padding:26px; border:1px solid var(--cw-line); border-radius:18px; box-shadow:var(--cw-shadow); color:var(--cw-text) }
+.lib-link form > p { margin:12px 0; line-height:1.6 }
 .lib-link::backdrop { background:#132a5166 }
 .lib-link label { display:block; margin-top:12px; font-weight:650 }
 .lib-link input { margin-top:5px; font-weight:400 }
 .lib-link .lib-message { color:var(--cw-danger); margin:0 }
 .lib-link .lib-actions { justify-content:flex-end }
+.lib-link .lib-switch { display:block; margin:10px 0; padding:8px 0; border:none; background:none; color:var(--cw-accent-strong); text-decoration:underline; text-underline-offset:4px; font:inherit; cursor:pointer }
+.lib-link .lib-message:empty { display:none }
 @media(max-width:1080px) {
   .lib-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
   .lib-grid:has(> .lib-file) { grid-template-columns:repeat(4,minmax(0,1fr)) }

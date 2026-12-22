@@ -6,7 +6,6 @@ import {
   isValidStudentLoginId,
   normalizeCode,
   normalizeLoginId,
-  studentAuthEmail,
 } from "../_shared/supabase.ts";
 
 Deno.serve(async (req) => {
@@ -53,7 +52,8 @@ Deno.serve(async (req) => {
       return jsonResponse({ ok: false, message: "Class not found for this teacher" }, 404);
     }
 
-    const email = studentAuthEmail(classCode, studentLoginId);
+    // This internal address must survive deletion or reuse of the first class.
+    const email = `cw.${crypto.randomUUID()}@students.class-whiteboard.local`;
     const { data: authData, error: authError } = await admin.auth.admin.createUser({
       email,
       password,
@@ -93,7 +93,7 @@ Deno.serve(async (req) => {
         auth_email: email,
         created_by: userData.user.id,
       })
-      .select("id, student_login_id, display_name")
+      .select("id, student_login_id, account_login_id, display_name")
       .single();
 
     if (studentError) {

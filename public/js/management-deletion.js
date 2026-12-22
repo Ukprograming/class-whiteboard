@@ -23,8 +23,8 @@ export function initManagementDeletion({ api, getClasses, getSelectedClassId, se
     target.confirmation = kind === "class" ? klass.class_code : "アカウント削除";
     document.getElementById("managementDeletionTitle").textContent = kind === "class" ? "クラスを削除" : "自分の教員アカウントを削除";
     document.getElementById("managementDeletionWarning").textContent = kind === "class"
-      ? "この操作は取り消せません。対象クラス、生徒アカウント、保存済みボード、課題、フォームの回答、画像・動画を削除します。他クラスで使用中の教材とフォームのひな型は残ります。"
-      : "この操作は取り消せません。自分の教員アカウント、所有する全クラスと生徒アカウント、ボード、課題、フォーム、画像・動画を削除します。";
+      ? "この操作は取り消せません。対象クラス、生徒登録、保存済みボード、課題、フォームの回答、画像・動画を削除します。他クラスで使用中のアカウントと教材、フォームのひな型は残ります。"
+      : "この操作は取り消せません。自分の教員アカウント、所有する全クラス、生徒登録、ボード、課題、フォーム、画像・動画を削除します。他の先生のクラスでも使用中の生徒アカウントは残ります。";
     document.getElementById("managementDeletionSummary").textContent = target.classes.length
       ? target.classes.map(item => `${item.name} (${item.class_code})`).join("\n")
       : "所有するクラスはありません。教員アカウントと保存データを削除します。";

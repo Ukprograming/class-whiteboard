@@ -29,17 +29,25 @@ function page(file) {
 }
 export const authApi = {
  listStudentClasses:async()=>classes,
+ joinStudentClass:async (code,separate)=>{
+   if(code==='TAKEN'&&!separate)return 'conflict';
+   if(code!=='NEWCLASS')throw new Error('クラスコードを確認してください。');
+   classes.push({...classes[0],name:'新しい授業',class_code:code,id:'new-class',studentId:'new-student'});
+ },
  linkStudentClass:async()=>{throw new Error('プレビューでは連携できません。')},
  unlinkStudentClass:async()=>{throw new Error('プレビューでは解除できません。')},
  getProfile:async()=>profile,signOut:async()=>{},
  getStudentSession:async()=>location.search.includes('login')?null:student,
- signInStudent:async()=>{history.replaceState(null,'',location.pathname);return student;},signInTeacher:async()=>profile,
+ signInStudent:async({classCode,studentLoginId})=>{
+   history.replaceState(null,'',location.pathname);
+   return {...student,studentLoginId:classCode?studentLoginId+'.2':studentLoginId,usedOldLogin:!!classCode};
+ },signInTeacher:async()=>profile,
  signUpTeacher:async()=>{throw new Error('プレビューではアカウントを作成しません。');}
 };
 export const getStudentLoginHints=()=>[];
 export const boardApi={enabled:true,hydrateDraftAssets:async boardData=>({boardData,failedAssetPaths:[]}),
  ...(${previewLibrary})(files,page)};
-export const managementApi={listClasses:async()=>classes,listStudents:async()=>roster};
+export const managementApi={listClasses:async()=>classes,listStudents:async()=>roster,setCodeJoin:async(id,enabled)=>enabled};
 export const assignmentApi={listTeacherAssignments:async()=>[],listPendingStudentAssignments:async()=>({assignments:[]})};
 export function createRealtimeBridge(){const handlers=new Map();let lessonImage;return {connected:true,
  on(name,fn){handlers.set(name,fn);},
