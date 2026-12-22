@@ -688,7 +688,8 @@ body.notebook-panel-expanded .student-notebook-layout { padding: 0; }
 #studentModalBoardLoading[data-state="waiting"] .student-modal-board-loading-spinner { display: none; }
 .modal-view-tools { z-index: 2; position: absolute; display: flex; align-items: center; justify-content: center; gap: 4px; bottom: 0; left: 0; right: var(--side-width); height: var(--view-height); border-top: 1px solid var(--cw-line); }
 .modal-view-tools button { border: none; }
-#modalZoomLevel { min-width: 46px; text-align: center; }
+#modalZoomLevel { min-width: 46px; padding: 0 4px; font-variant-numeric: tabular-nums; }
+.zoom-controls button, .modal-view-tools button { touch-action: manipulation; }
 #modalFit { color: #144fb6; background: #e8f1ff; }
 @media (max-width: 1150px) {
   #studentCount { display: none; }

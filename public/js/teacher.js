@@ -1,6 +1,6 @@
 // public/js/teacher.js
-import { initBoardUI } from "./board-ui.js?v=tool-settings-20260818c&draw-style=20260824&highlighter-settings=20260824&png-stamps=20260824&modal-tool-scope=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&forms=20260830b&youtube=20260831b&camera-tool=20260902b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&insert-auto-select=20260905&zoom-step=20260909&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911b&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&independent-controls=20260918&laser=20260922&compact-pages=20260923&shape-recognition=20260924c&stamp-refresh=20260924&monitor-recovery=20260929&camera-layout=20260930&individual-boards=20261221&classroom-ui=20261221&library=20261221";
-import { Whiteboard } from "./whiteboard.js?v=tool-settings-20260818c&draw-style=20260824&modal-highlighter-width=20260824&asset-lifecycle=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&youtube=20260831b&multi-select=20260901b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&laser=20260922&shape-recognition=20260924c&arrow-tip=20260924&stamp-refresh=20260924&monitor-recovery=20260929&individual-boards=20261221&classroom-ui=20261221&library=20261221";
+import { initBoardUI } from "./board-ui.js?v=tool-settings-20260818c&draw-style=20260824&highlighter-settings=20260824&png-stamps=20260824&modal-tool-scope=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&forms=20260830b&youtube=20260831b&camera-tool=20260902b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&insert-auto-select=20260905&zoom-step=20261222&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911b&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&independent-controls=20260918&laser=20260922&compact-pages=20260923&shape-recognition=20260924c&stamp-refresh=20260924&monitor-recovery=20260929&camera-layout=20260930&individual-boards=20261221&classroom-ui=20261221&library=20261221";
+import { Whiteboard } from "./whiteboard.js?v=tool-settings-20260818c&draw-style=20260824&modal-highlighter-width=20260824&asset-lifecycle=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&youtube=20260831b&multi-select=20260901b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&laser=20260922&shape-recognition=20260924c&arrow-tip=20260924&stamp-refresh=20260924&monitor-recovery=20260929&individual-boards=20261221&classroom-ui=20261221&library=20261221&zoom-step=20261222";
 import { renderStampPalette } from "./stamps.js?v=png-reaction-stamps-20260824&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&stamp-refresh=20260924";
 import { assignmentApi, authApi, boardApi, createRealtimeBridge, managementApi, supabaseEnabled } from "./supabase-api.js?v=monitor-sync-20260819&realtime-scale=20260902&realtime-duplex=20260824&session-recovery=20260824&student-delete=20260826&forms=20260830&assignments=20260831&history-delete=20260904&auth-singleton=20260904&mode-presence=20260905&auth-load=20260905&media-background=20260910&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&management-delete=20260928&monitor-recovery=20260929&notebook-modal=20261023&individual-boards=20261221&classroom-ui=20261221&library=20261221-files1";
 import {
@@ -151,6 +151,7 @@ const tileGrid = document.getElementById("tileGrid");
 // ==============================
 const modalBackdrop = document.getElementById("studentModalBackdrop");
 const modalBoardContainer = document.getElementById("studentModalBoardContainer");
+const modalZoomLevel = document.getElementById("modalZoomLevel");
 const modalShareToStudentBtn = document.getElementById("modalShareToStudentBtn");
 const modalRestoreFeedbackBtn = document.getElementById("modalRestoreFeedbackBtn");
 const modalBoardLoadingOverlay = document.getElementById("studentModalBoardLoading");
@@ -345,6 +346,8 @@ function fitModalImageViewport(img) {
     viewportWidth / img.naturalWidth,
     viewportHeight / img.naturalHeight
   );
+  modalBoard.fittedScale = scale;
+  modalBoard.hasManualView = false;
   modalBoard.scale = scale;
   modalBoard.offsetX = (viewportWidth - img.naturalWidth * scale) / 2;
   modalBoard.offsetY = (viewportHeight - img.naturalHeight * scale) / 2;
@@ -422,6 +425,8 @@ function applyStudentViewportToModalBoard(viewport) {
   const sourceCenterWorldX = (sourceWidth / 2 - sourceOffsetX) / sourceScale;
   const sourceCenterWorldY = (sourceHeight / 2 - sourceOffsetY) / sourceScale;
 
+  modalBoard.fittedScale = nextScale;
+  modalBoard.hasManualView = false;
   modalBoard.scale = nextScale;
   modalBoard.offsetX = targetWidth / 2 - sourceCenterWorldX * nextScale;
   modalBoard.offsetY = targetHeight / 2 - sourceCenterWorldY * nextScale;
@@ -3926,7 +3931,9 @@ function importStudentBoardDataIntoModal(boardData, studentSocketId, viewport) {
     ? {
       scale: modalBoard.scale,
       offsetX: modalBoard.offsetX,
-      offsetY: modalBoard.offsetY
+      offsetY: modalBoard.offsetY,
+      fittedScale: modalBoard.fittedScale,
+      hasManualView: modalBoard.hasManualView
     }
     : null;
 
@@ -3934,9 +3941,7 @@ function importStudentBoardDataIntoModal(boardData, studentSocketId, viewport) {
   if (previousModalView) {
     // Full snapshots update the board model, not the teacher's viewport.
     // Otherwise a delayed Supabase response resets a pan/zoom in progress.
-    modalBoard.scale = previousModalView.scale;
-    modalBoard.offsetX = previousModalView.offsetX;
-    modalBoard.offsetY = previousModalView.offsetY;
+    Object.assign(modalBoard, previousModalView);
   } else if (!modalBoard.fitContent?.()) {
     applyStudentViewportToModalBoard(
       viewport || latestViewportByStudent[studentSocketId]
@@ -4359,7 +4364,8 @@ function startMonitoringStudent(studentSocketId, nickname) {
     // ノート画像も同じ scale / offset で描き直す。
     const renderModalOverlay = modalBoard.render.bind(modalBoard);
     modalBoard.render = () => {
-      document.getElementById("modalZoomLevel").textContent = Math.round(modalBoard.scale * 100) + "%";
+      const label = modalBoard.zoomLabel;
+      if (modalZoomLevel.textContent !== label) modalZoomLevel.textContent = label;
       renderModalImageLayer();
       if (modalShowingSavedFeedback) {
         const overlayCtx = modalOverlayCanvas?.getContext("2d");
@@ -4395,16 +4401,9 @@ function startMonitoringStudent(studentSocketId, nickname) {
         modalCanvas.style.width = width + "px";
         modalCanvas.style.height = height + "px";
 
-        // 上レイヤー更新
-        modalOverlayCanvas.width = width * dpr;
-        modalOverlayCanvas.height = height * dpr;
-        modalOverlayCanvas.style.width = width + "px";
-        modalOverlayCanvas.style.height = height + "px";
-
+        // 手動で動かした後は、添削中の位置と倍率を維持する。
         modalBoard.resize(width, height);
-        if (modalImageElement) fitModalImageViewport(modalImageElement);
-        else if (modalHasInitialBoardData) modalBoard.fitContent();
-        modalBoard.render?.();
+        if (!modalBoard.hasManualView && (modalImageElement || modalHasInitialBoardData)) fitModalView();
       }
     });
     modalResizeObserver.observe(modalBoardContainer);
@@ -4503,16 +4502,7 @@ function drawSavedFeedbackInModal(imageData) {
         !isCurrentMonitorResponse(student, request)) return;
     modalImageElement = img;
     modalImageViewportKey = `saved:${currentMonitoringStudentSocketId}:${img.naturalWidth}x${img.naturalHeight}`;
-    fitModalImageViewport(img);
-    renderModalImageLayer();
-    if (modalOverlayCanvas) {
-      modalOverlayCanvas.getContext("2d")?.clearRect(
-        0,
-        0,
-        modalOverlayCanvas.width,
-        modalOverlayCanvas.height
-      );
-    }
+    fitModalView();
   };
   img.src = imageData;
 }
@@ -4717,14 +4707,19 @@ function updateCorrectionControls() {
 }
 
 document.getElementById("modalBackToList").addEventListener("click", () => modalCloseBtn.click());
-document.getElementById("modalZoomOut").addEventListener("click", () => modalBoard?.zoomAtCanvasCenter(0.8));
-document.getElementById("modalZoomIn").addEventListener("click", () => modalBoard?.zoomAtCanvasCenter(1.25));
-document.getElementById("modalFit").addEventListener("click", () => {
+document.getElementById("modalZoomOut").addEventListener("click", () => modalBoard?.zoomByStep(-1));
+document.getElementById("modalZoomIn").addEventListener("click", () => modalBoard?.zoomByStep(1));
+function fitModalView() {
   if (!modalBoard) return;
-  if (modalImageElement) fitModalImageViewport(modalImageElement);
-  else if (!modalBoard.fitContent()) modalBoard.resetView?.();
-  modalBoard.render();
-});
+  if (modalImageElement) {
+    fitModalImageViewport(modalImageElement);
+    modalBoard.render();
+  } else {
+    modalBoard.fitContent();
+  }
+}
+modalZoomLevel.addEventListener("click", fitModalView);
+document.getElementById("modalFit").addEventListener("click", fitModalView);
 document.getElementById("modalFollow").addEventListener("click", () => {
   if (applyStudentViewportToModalBoard(latestViewportByStudent[currentMonitoringStudentSocketId])) modalBoard.render();
 });

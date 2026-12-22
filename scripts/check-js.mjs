@@ -1007,16 +1007,20 @@ if (missingInteractionContracts.length > 0) {
   console.error(`Whiteboard interaction contracts missing: ${missingInteractionContracts.join(", ")}`);
   ok = false;
 }
-const zoomOutClickHandlerCount = (
-  boardUiSource.match(/zoomOutBtn\.addEventListener\("click"/g) || []
-).length;
-const zoomStepVersionedSources = [teacherSource, studentSource, teacherHtmlSource, studentHtmlSource];
+const zoomImports = [
+  [teacherHtmlSource, "./js/teacher.js"], [studentHtmlSource, "./js/student.js"],
+  [teacherSource, "./board-ui.js"], [studentSource, "./board-ui.js"],
+  [teacherSource, "./whiteboard.js"], [boardUiSource, "./whiteboard.js"]
+];
 if (
-  zoomOutClickHandlerCount !== 1 ||
-  boardUiSource.includes("wb.zoomAtCanvasCenter(0.9)") ||
-  !zoomStepVersionedSources.every((source) => source.includes("zoom-step=20260909"))
+  ![boardUiSource, teacherSource].every(source =>
+    [1, -1].every(direction => source.split(`.zoomByStep(${direction})`).length === 2)
+  ) ||
+  !zoomImports.every(([source, path]) =>
+    source.split(`"${path}?`)[1]?.split('"')[0].includes("zoom-step=20261222")
+  )
 ) {
-  console.error("Whiteboard zoom buttons must change scale once in 10% steps and be cache-busted.");
+  console.error("Whiteboard and correction buttons must use the shared zoom step once and use versioned imports.");
   ok = false;
 }
 const editSelectionCacheKey = "edit-selection=20260902";

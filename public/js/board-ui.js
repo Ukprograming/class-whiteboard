@@ -2,7 +2,7 @@
 // ホワイトボードの共通 UI 初期化（ツールボタン・PDF読み込み・ズーム・サイドバー折りたたみなど）
 
 import { recordDiagnostic } from "./diagnostics.mjs?v=monitor-recovery-20260929";
-import { Whiteboard } from "./whiteboard.js?v=tool-settings-20260818c&draw-style=20260824&modal-highlighter-width=20260824&asset-lifecycle=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&youtube=20260831b&multi-select=20260901b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&laser=20260922&shape-recognition=20260924c&stamp-refresh=20260924&monitor-recovery=20260929&individual-boards=20261221&classroom-ui=20261221&library=20261221";
+import { Whiteboard } from "./whiteboard.js?v=tool-settings-20260818c&draw-style=20260824&modal-highlighter-width=20260824&asset-lifecycle=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&youtube=20260831b&multi-select=20260901b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&laser=20260922&shape-recognition=20260924c&stamp-refresh=20260924&monitor-recovery=20260929&individual-boards=20261221&classroom-ui=20261221&library=20261221&zoom-step=20261222";
 import { calculateCameraStageSize } from "./camera-utils.mjs?v=camera-frame-20260902b&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
 import { installUploadStatus } from "./upload-status.mjs?v=media-upload-20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
 import { renderStampPalette } from "./stamps.js?v=png-reaction-stamps-20260824&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&stamp-refresh=20260924";
@@ -143,7 +143,6 @@ export function initBoardUI() {
   const groupBtn = document.getElementById("groupBtn");
   const lockBtn = document.getElementById("lockBtn");
   const deleteBtn = document.getElementById("deleteBtn");
-  const zoomLevelLabel = document.getElementById("zoomLevel");
 
   // ========= カメラ撮影 =========
   const cameraCaptureBtn = document.getElementById("cameraCaptureBtn");
@@ -742,9 +741,8 @@ export function initBoardUI() {
   function updateZoomLabelFromWB() {
     if (!zoomLevelEl || !wb) return;
 
-    const scale = wb.scale ?? 1;
-    const percent = Math.round(scale * 100);
-    zoomLevelEl.textContent = percent + "%";
+    const label = wb.zoomLabel;
+    if (zoomLevelEl.textContent !== label) zoomLevelEl.textContent = label;
   }
 
   wb.onZoomChange = () => {
@@ -2294,50 +2292,8 @@ export function initBoardUI() {
     });
   }
 
-  // ========= ズーム（10%刻み + Whiteboard 実倍率同期） =========
-  if (zoomInBtn) {
-    zoomInBtn.addEventListener("click", () => {
-      const current =
-        wb.scale ??
-        wb.viewScale ??
-        wb.zoomScale ??
-        1;
-
-      // 現在の倍率を 10% 単位に丸めて +10%
-      const next = Math.min(
-        Math.round(current * 10) / 10 + 0.1,
-        4 // 最大 400%
-      );
-
-      const ratio = next / current;
-      wb.zoomAtCanvasCenter(ratio);
-
-      // 表示更新
-      updateZoomLabelFromWB();
-    });
-  }
-
-  if (zoomOutBtn) {
-    zoomOutBtn.addEventListener("click", () => {
-      const current =
-        wb.scale ??
-        wb.viewScale ??
-        wb.zoomScale ??
-        1;
-
-      // 現在の倍率を 10% 単位に丸めて -10%
-      const next = Math.max(
-        Math.round(current * 10) / 10 - 0.1,
-        0.2 // 最小 20%
-      );
-
-      const ratio = next / current;
-      wb.zoomAtCanvasCenter(ratio);
-
-      // 表示更新
-      updateZoomLabelFromWB();
-    });
-  }
+  zoomInBtn?.addEventListener("click", () => wb.zoomByStep(1));
+  zoomOutBtn?.addEventListener("click", () => wb.zoomByStep(-1));
 
   // ========= グループ化 =========
   if (groupBtn) {
@@ -2501,16 +2457,7 @@ export function initBoardUI() {
     if (!container) return;
 
     const rect = container.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
-
-    canvas.style.width = rect.width + "px";
-    canvas.style.height = rect.height + "px";
-
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
-
-    wb.dpr = dpr;
-    wb.render();
+    wb.resize(rect.width, rect.height);
   }
 
   // ========= PDF 出力（編集範囲のみ） =========

@@ -29,6 +29,12 @@ const PDF_RENDER_SCALE = 2.5;
 const PDF_EXPORT_MAX_SIZE = 2048;
 const PDF_WEBP_QUALITY = 0.9;
 
+// ボタンとホイールは同じ倍率を基準にし、逆方向の操作で元に戻せるようにする。
+const ZOOM_STEP = 1.05;
+const MIN_ZOOM = 0.2;
+const MAX_ZOOM = 5;
+const PINCH_SENSITIVITY = 0.65;
+
 const SHAPE_KINDS = new Set([
   "line", "arrow", "double-arrow", "triangle", "rect", "rounded-rect",
   "ellipse", "diamond", "parallelogram", "trapezoid", "pentagon",
@@ -91,6 +97,8 @@ export class Whiteboard {
     this.scale = 1;
     this.offsetX = 0;
     this.offsetY = 0;
+    this.fittedScale = null;
+    this.hasManualView = false;
 
     // ペン・ツール
     this.tool = "pen";
@@ -173,11 +181,8 @@ export class Whiteboard {
     this.selectionBoxEnd = null;
 
     // ピンチズーム / 2本指パン用
-    this.isPinchZoom = false;
-    this.pinchStartDistance = 0;
-    this.pinchStartScale = 1;
-    this.pinchStartCenter = { sx: 0, sy: 0 }; // 画面座標
-    this.pinchWorld = { x: 0, y: 0 };         // ピンチ中心のワールド座標
+    this.pinch = null;
+    this.viewFrame = null;
 
     // テキスト編集用オーバーレイ
     this.textEditor = preview ? null : this._createTextEditor();
@@ -280,7 +285,8 @@ export class Whiteboard {
     this.currentStroke = null;
     this.isDrawingShape = false;
     this.isPanning = false;
-    this.isPinchZoom = false;
+    this.pinch = null;
+    if (this.viewFrame != null) cancelAnimationFrame(this.viewFrame);
     this.isSelectingTableCells = false;
     this.tableCellSelectionObject = null;
     this.isResizingTableCells = false;
@@ -552,7 +558,13 @@ export class Whiteboard {
 
   // ★ 修正：resize は CSS ピクセルを受け取り、内部で dpr を掛ける
   resize(width, height) {
-    const dpr = this.dpr || window.devicePixelRatio || 1;
+    if (this.hasManualView && this.viewSize && width > 0 && height > 0) {
+      this.offsetX += (width - this.viewSize.width) / 2;
+      this.offsetY += (height - this.viewSize.height) / 2;
+    }
+    if (width > 0 && height > 0) this.viewSize = { width, height };
+    const dpr = this.preview ? this.dpr : window.devicePixelRatio || 1;
+    this.dpr = dpr;
 
     // 内部解像度（デバイスピクセル）
     this.canvas.width = width * dpr;
@@ -2965,10 +2977,20 @@ export class Whiteboard {
     tctx.drawImage(this.canvas, 0, 0, targetCanvas.width, targetCanvas.height);
   }
 
+  get zoomLabel() {
+    // 小さな画面で大きなノートを開いた場合も、1段の変化が表示に出るようにする。
+    const percent = this.scale * 100;
+    return (this.scale < MIN_ZOOM ? percent.toFixed(1) : Math.round(percent)) + "%";
+  }
+
+  zoomByStep(direction) {
+    this.zoomAtCanvasCenter(ZOOM_STEP ** direction);
+  }
+
   zoomAtCanvasCenter(factor) {
-    const sx = this.canvas.width / 2;
-    const sy = this.canvas.height / 2;
-    this._zoomAtScreenPoint(sx, sy, factor);
+    // offset と入力座標は CSS px。内部解像度を使うと高 DPI で中心がずれる。
+    const { width, height } = this.canvas.getBoundingClientRect();
+    this._zoomAtScreenPoint(width / 2, height / 2, this.scale * factor);
   }
 
   // ★ 修正：色と配置も変更できるように拡張
@@ -3383,6 +3405,8 @@ export class Whiteboard {
     this.scale = data.scale != null ? data.scale : 1;
     this.offsetX = data.offsetX != null ? data.offsetX : 0;
     this.offsetY = data.offsetY != null ? data.offsetY : 0;
+    this.fittedScale = this.scale;
+    this.hasManualView = this.scale !== 1 || this.offsetX !== 0 || this.offsetY !== 0;
     this.onZoomChange?.();
     this.nextObjectId = data.nextObjectId != null ? data.nextObjectId : 1;
 
@@ -3618,17 +3642,37 @@ export class Whiteboard {
     };
   }
 
-  _zoomAtScreenPoint(sx, sy, factor) {
-    const newScale = Math.min(5, Math.max(0.2, this.scale * factor));
-    const wx = (sx - this.offsetX) / this.scale;
-    const wy = (sy - this.offsetY) / this.scale;
-    this.scale = newScale;
-    this.offsetX = sx - wx * this.scale;
-    this.offsetY = sy - wy * this.scale;
-    this.render();
+  _requestViewRender() {
+    this.hasManualView = true;
+    // 入力はすべて反映し、重いノート画像を含む再描画は各フレームに一度だけ行う。
+    if (this.viewFrame != null) return;
+    this.viewFrame = requestAnimationFrame(() => {
+      this.viewFrame = null;
+      this.render();
+    });
+  }
 
-    // ✅ ズーム変更を UI に通知
-    if (this.onZoomChange) this.onZoomChange();
+  _zoomAtScreenPoint(sx, sy, targetScale, anchor = this._screenToWorld(sx, sy)) {
+    // 高解像度のノートの全体表示や「生徒と同じ表示」は通常の範囲を超えることがある。
+    const min = Math.min(MIN_ZOOM, this.fittedScale ?? 1);
+    const max = Math.max(MAX_ZOOM, this.fittedScale ?? 1);
+    const scale = Math.min(max, Math.max(min, targetScale));
+    const changed = scale !== this.scale;
+    const x = sx - anchor.x * scale;
+    const y = sy - anchor.y * scale;
+    if (!changed && Math.abs(x - this.offsetX) < 1e-8 && Math.abs(y - this.offsetY) < 1e-8) return;
+    this.scale = scale;
+    this.offsetX = x;
+    this.offsetY = y;
+    if (changed) this.onZoomChange?.();
+    this._requestViewRender();
+  }
+
+  _panBy(dx, dy) {
+    if (!dx && !dy) return;
+    this.offsetX += dx;
+    this.offsetY += dy;
+    this._requestViewRender();
   }
 
 
@@ -3862,7 +3906,9 @@ export class Whiteboard {
       ? [...this.objects, { x: 0, y: 0, width: this.bgCanvas.width, height: this.bgCanvas.height }]
       : this.objects;
     const box = this.contentBounds(objects, this.strokes, true);
-    this.scale = box ? Math.max(this.preview ? .001 : .2, Math.min(this.preview ? 2 : 1, width / box.width, height / box.height)) : 1;
+    this.fittedScale = null;
+    this.hasManualView = false;
+    this.scale = box ? Math.max(this.preview ? .001 : MIN_ZOOM, Math.min(this.preview ? 2 : 1, width / box.width, height / box.height)) : 1;
     this.offsetX = box ? left + width / 2 - (box.x + box.width / 2) * this.scale : 0;
     this.offsetY = box ? top + height / 2 - (box.y + box.height / 2) * this.scale : 0;
     this.render();
@@ -4906,6 +4952,7 @@ export class Whiteboard {
 
   _attachEvents() {
     const canvas = this.canvas;
+    let pendingTouch = null;
 
     const getPos = e => {
       const rect = canvas.getBoundingClientRect();
@@ -4915,6 +4962,27 @@ export class Whiteboard {
       const sy = clientY - rect.top;
       const world = this._screenToWorld(sx, sy);
       return { sx, sy, wx: world.x, wy: world.y };
+    };
+
+    const readPinch = touches => {
+      const a = touches[0], b = touches[1];
+      const rect = canvas.getBoundingClientRect();
+      return {
+        sx: (a.clientX + b.clientX) / 2 - rect.left,
+        sy: (a.clientY + b.clientY) / 2 - rect.top,
+        distance: Math.max(24, Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY))
+      };
+    };
+
+    const startPinch = touches => {
+      const { sx, sy, distance } = readPinch(touches);
+      this.pinch = { distance, scale: this.scale, anchor: this._screenToWorld(sx, sy) };
+    };
+
+    const finishStroke = () => {
+      this.isDrawingStroke = false;
+      if (this.currentStroke) this.onAction?.({ type: "stroke", stroke: this.currentStroke });
+      this.currentStroke = null;
     };
 
     const down = e => {
@@ -4932,36 +5000,19 @@ export class Whiteboard {
       }
 
       if (e.touches && e.touches.length >= 2) {
+        pendingTouch = null;
         this.laserTrail?.end();
         this.textPlacement = null;
         if (this.isResizingTableCells) this._finishTableCellResize();
         this.pendingTableTouchTap = null;
         this.lastTableTap = null;
-        const rect = canvas.getBoundingClientRect();
-        const t1 = e.touches[0];
-        const t2 = e.touches[1];
-        const sx1 = t1.clientX - rect.left;
-        const sy1 = t1.clientY - rect.top;
-        const sx2 = t2.clientX - rect.left;
-        const sy2 = t2.clientY - rect.top;
-
-        const dx = sx2 - sx1;
-        const dy = sy2 - sy1;
-        const dist = Math.hypot(dx, dy);
-
-        const centerSx = (sx1 + sx2) / 2;
-        const centerSy = (sy1 + sy2) / 2;
-        const world = this._screenToWorld(centerSx, centerSy);
-
-        this.isPinchZoom = true;
-        this.pinchStartDistance = dist;
-        this.pinchStartScale = this.scale;
-        this.pinchStartCenter = { sx: centerSx, sy: centerSy };
-        this.pinchWorld = { x: world.x, y: world.y };
-
+        startPinch(e.touches);
         this.isPanning = false;
-        this.isDrawingStroke = false;
+        finishStroke();
+        this.isErasingTeacher = this.isErasingStroke = false;
+        this.lastEraserPoint = null;
         this.isDrawingShape = false;
+        this.shapeDraft = null;
         this.autoShapePoints = null;
         this.isDraggingObj = false;
         this.isResizingObj = false;
@@ -4975,7 +5026,15 @@ export class Whiteboard {
       const { sx, sy, wx, wy } = getPos(e);
       const button = e.button != null ? e.button : 0;
 
-      if (this.tool === "laser" && button === 0 && !e.altKey) {
+      if (button === 1 || button === 2 || e.altKey) {
+        this.isPanning = true;
+        this.lastPanScreenX = sx;
+        this.lastPanScreenY = sy;
+        canvas.style.cursor = "grabbing";
+        return;
+      }
+
+      if (this.tool === "laser" && button === 0) {
         this.laserTrail.begin(wx, wy);
         return;
       }
@@ -4995,13 +5054,6 @@ export class Whiteboard {
           this._setSelected(timerControl.obj);
           return;
         }
-      }
-
-      if (button === 1 || button === 2 || e.altKey) {
-        this.isPanning = true;
-        this.lastPanScreenX = sx;
-        this.lastPanScreenY = sy;
-        return;
       }
 
       if (this.tool === "pen" || this.tool === "highlighter" || this.tool === "eraser") {
@@ -5416,7 +5468,50 @@ export class Whiteboard {
       }
     };
 
+    // 先に触れた指だけで線や消去履歴を作らない。ペン入力はそのまま開始する。
+    const touchStart = e => {
+      if (e.touches.length === 1 && e.touches[0].touchType !== "stylus" &&
+          this.tool !== "select" && this.tool !== "laser") {
+        e.preventDefault();
+        pendingTouch = e;
+        return;
+      }
+      down(e);
+    };
+
     const move = e => {
+      if (this.pinch) {
+        if (!e.touches || e.touches.length < 2) return;
+        e.preventDefault();
+        const { sx, sy, distance } = readPinch(e.touches);
+        const start = this.pinch;
+        // 平行移動中の指の揺れは倍率に反映せず、しきい値を越えた分だけ拡縮する。
+        const delta = distance - start.distance;
+        const slop = Math.min(4, start.distance * 0.03);
+        const adjusted = distance - Math.sign(delta) * Math.min(slop, Math.abs(delta));
+        const scale = start.scale * (adjusted / start.distance) ** PINCH_SENSITIVITY;
+        this._zoomAtScreenPoint(sx, sy, scale, start.anchor);
+        if (this.scale !== scale) startPinch(e.touches);
+        return;
+      }
+
+      if (this.isPanning) {
+        e.preventDefault();
+        const { sx, sy } = getPos(e);
+        this._panBy(sx - this.lastPanScreenX, sy - this.lastPanScreenY);
+        this.lastPanScreenX = sx;
+        this.lastPanScreenY = sy;
+        return;
+      }
+
+      if (pendingTouch && e.touches?.length === 1) {
+        e.preventDefault();
+        const first = pendingTouch.touches[0], point = e.touches[0];
+        if (Math.hypot(point.clientX - first.clientX, point.clientY - first.clientY) < 4) return;
+        down(pendingTouch);
+        pendingTouch = null;
+      }
+
       if (!e.touches) {
         const { sx, sy, wx, wy } = getPos(e);
         const selectedTable =
@@ -5461,58 +5556,6 @@ export class Whiteboard {
           // A drag must never prime the next gesture as a double tap.
           this.lastTableTap = null;
         }
-      }
-
-      // ---- ピンチズーム ----
-      if (this.isPinchZoom && e.touches && e.touches.length >= 2) {
-        e.preventDefault();
-        const rect = canvas.getBoundingClientRect();
-        const t1 = e.touches[0];
-        const t2 = e.touches[1];
-        const sx1 = t1.clientX - rect.left;
-        const sy1 = t1.clientY - rect.top;
-        const sx2 = t2.clientX - rect.left;
-        const sy2 = t2.clientY - rect.top;
-
-        const dx = sx2 - sx1;
-        const dy = sy2 - sy1;
-        const dist = Math.hypot(dx, dy);
-        if (!dist) return;
-
-        const centerSx = (sx1 + sx2) / 2;
-        const centerSy = (sy1 + sy2) / 2;
-
-        const scaleFactor = dist / this.pinchStartDistance;
-        const newScale = Math.min(5, Math.max(0.2, this.pinchStartScale * scaleFactor));
-        this.scale = newScale;
-
-        this.offsetX = centerSx - this.pinchWorld.x * this.scale;
-        this.offsetY = centerSy - this.pinchWorld.y * this.scale;
-
-        this.render();
-
-        // ✅ ピンチズームでもUIへ通知
-        if (this.onZoomChange) this.onZoomChange();
-
-        return;
-      }
-
-      // ---- 中ボタン or Alt でのパン ----
-      if (this.isPanning) {
-        e.preventDefault();
-        const rect = canvas.getBoundingClientRect();
-        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-        const sx = clientX - rect.left;
-        const sy = clientY - rect.top;
-        const dx = sx - this.lastPanScreenX;
-        const dy = sy - this.lastPanScreenY;
-        this.offsetX += dx;
-        this.offsetY += dy;
-        this.lastPanScreenX = sx;
-        this.lastPanScreenY = sy;
-        this.render();
-        return;
       }
 
       // ---- 表の行高・列幅を罫線ドラッグで変更 ----
@@ -5962,6 +6005,16 @@ export class Whiteboard {
 
 
     const up = e => {
+      if (this.pinch) {
+        if (!e.touches) return;
+        if (e.touches.length >= 2) startPinch(e.touches);
+        else this.pinch = null;
+        return;
+      }
+      if (pendingTouch && e.touches) {
+        if (e.type === "touchend") down(pendingTouch);
+        pendingTouch = null;
+      }
       this.laserTrail?.end();
       if (this.textPlacement) {
         if (e.type === "touchcancel" || e.type === "mouseleave") {
@@ -5981,12 +6034,8 @@ export class Whiteboard {
           placement.dragged ? { width: Math.max(24, rect.width), height: Math.max(24, rect.height) } : null);
         return;
       }
-      if (e.type === "mouseleave") {
+      if (this.isPanning || e.type === "mouseleave") {
         canvas.style.cursor = "";
-      }
-
-      if (this.isPinchZoom && (!e.touches || e.touches.length < 2)) {
-        this.isPinchZoom = false;
       }
 
       if (this.isResizingTableCells) {
@@ -5997,11 +6046,7 @@ export class Whiteboard {
       this.tableCellSelectionObject = null;
 
       this.isPanning = false;
-      this.isDrawingStroke = false;
-      if (this.currentStroke && this.onAction) {
-        this.onAction({ type: "stroke", stroke: this.currentStroke });
-      }
-      this.currentStroke = null;
+      finishStroke();
 
       if (this.isDrawingShape) {
         if (this.autoShapePoints && e.type !== "touchcancel") {
@@ -6332,7 +6377,8 @@ export class Whiteboard {
     this._listen(canvas, "mouseleave", up);
     this._listen(canvas, "dblclick", dbl);
 
-    this._listen(canvas, "touchstart", down, { passive: false });
+    this._listen(canvas, "contextmenu", e => e.preventDefault());
+    this._listen(canvas, "touchstart", touchStart, { passive: false });
     this._listen(canvas, "touchmove", move, { passive: false });
     this._listen(canvas, "touchend", up);
     this._listen(canvas, "touchcancel", up);
@@ -6343,17 +6389,20 @@ export class Whiteboard {
 
     const wheel = e => {
       e.preventDefault();
+      if (this.pinch || this.isDrawingStroke || this.isErasingTeacher || this.isErasingStroke) return;
       const rect = canvas.getBoundingClientRect();
-      const sx = e.clientX - rect.left;
-      const sy = e.clientY - rect.top;
-
-      if (e.ctrlKey) {
-        const factor = e.deltaY < 0 ? 1.1 : 0.9;
-        this._zoomAtScreenPoint(sx, sy, factor);
+      const mode = e.deltaMode;
+      const dx = e.deltaX * (mode === 1 ? 16 : mode === 2 ? rect.width : 1);
+      const dy = e.deltaY * (mode === 1 ? 16 : mode === 2 ? rect.height : 1);
+      if (e.ctrlKey || e.metaKey) {
+        if (!dy) return;
+        // トラックパッドの小さな入力には比例し、大きなホイール入力も1段分に抑える。
+        const steps = -Math.tanh(dy / 12);
+        this._zoomAtScreenPoint(e.clientX - rect.left, e.clientY - rect.top, this.scale * ZOOM_STEP ** steps);
+      } else if (e.shiftKey && !dx) {
+        this._panBy(-dy, 0);
       } else {
-        this.offsetX -= e.deltaX;
-        this.offsetY -= e.deltaY;
-        this.render();
+        this._panBy(-dx, -dy);
       }
     };
     this._listen(canvas, "wheel", wheel, { passive: false });
