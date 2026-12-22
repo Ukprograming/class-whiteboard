@@ -1,3 +1,4 @@
+import { bindChatPanel, chatTime, CHAT_REACTIONS, createChatView, deliverChatMessage, focusChatField, updateChatCount } from "./chat-ui.mjs?v=20261222";
 // public/js/teacher.js
 import { beginLoading, clearLoading } from "./loading-status.mjs";
 import { initBoardUI } from "./board-ui.js?v=tool-settings-20260818c&draw-style=20260824&highlighter-settings=20260824&png-stamps=20260824&modal-tool-scope=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&forms=20260830b&youtube=20260831b&camera-tool=20260902b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&insert-auto-select=20260905&zoom-step=20261222b&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911b&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&independent-controls=20260918&laser=20260922&compact-pages=20260923&shape-recognition=20260924c&stamp-refresh=20260924&monitor-recovery=20260929&camera-layout=20260930&individual-boards=20261221&classroom-ui=20261221&library=20261221&loading=20261222&ipad=20261222";
@@ -291,7 +292,6 @@ const modalChatReactionButtons = Array.from(document.querySelectorAll("[data-mod
 
 // チャット状態
 let chatPanelOpen = false;
-let chatUnreadCount = 0;
 const chatHistories = {}; // { [socketId]: [ { from, nickname, text, timestamp } ] }
 // ★追加：生徒ID→ニックネーム
 const studentNameMap = {};
@@ -299,13 +299,6 @@ const studentNameMap = {};
 const unreadStudentIds = new Set();
 const unreadTemplateKindsByStudentId = new Map();
 const CHAT_TEMPLATE_KINDS = ["question", "repeat", "check"];
-const CHAT_REACTIONS = {
-  thumbs_up: "👍",
-  clap: "👏",
-  ok: "👌",
-  idea: "💡",
-  question: "❓"
-};
 const CHAT_TEMPLATE_NOTICE = {
   question: { icon: "help", label: "質問があります" },
   repeat: { icon: "replay", label: "もう一度" },
@@ -756,7 +749,7 @@ function resetTeacherClassView() {
   if (chatTargetSelect) chatTargetSelect.replaceChildren(new Option("生徒を選択", ""));
   if (chatInput) chatInput.value = "";
   if (modalChatInput) modalChatInput.value = "";
-  renderChatMessagesForTarget("");
+  renderChatMessagesForTarget("", { reset: true });
   renderModalChatMessagesForTarget("");
   updateChatBadge();
 }
@@ -3612,36 +3605,24 @@ socket.on("student-list-update", (list) => {
   updateModalChatTargetLabel();
   renderTiles();
 
-  // チャット宛先セレクト更新
-  if (chatTargetSelect) {
-    const current = activeChatTargetSocketId;
-    chatTargetSelect.innerHTML = "";
-    const placeholder = document.createElement("option");
-    placeholder.value = "";
-    placeholder.textContent = "生徒を選択";
-    chatTargetSelect.appendChild(placeholder);
-
-    normalizedList.forEach((s) => {
-      const opt = document.createElement("option");
-      opt.value = s.socketId;
-      opt.textContent = s.nickname || s.socketId;
-      chatTargetSelect.appendChild(opt);
-    });
-
-    if (current) {
-      const found = Array.from(chatTargetSelect.options).find(
-        (o) => o.value === current
-      );
-      if (found) {
-        found.selected = true;
-        activeChatTargetSocketId = current;
-      } else {
-        activeChatTargetSocketId = "";
-        if (chatInput) chatInput.value = "";
-        renderChatMessagesForTarget("");
-      }
-    }
+  // Keep the inbox and recipient picker in sync with classroom presence.
+  chatTargetSelect.innerHTML = "";
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "生徒一覧";
+  chatTargetSelect.appendChild(placeholder);
+  normalizedList.forEach(student => {
+    const opt = document.createElement("option");
+    opt.value = student.socketId;
+    opt.textContent = student.nickname || student.socketId;
+    chatTargetSelect.appendChild(opt);
+  });
+  if (activeChatTargetSocketId && !nextStudentSocketIds.has(activeChatTargetSocketId)) {
+    activeChatTargetSocketId = "";
+    chatInput.value = "";
   }
+  renderChatMessagesForTarget(activeChatTargetSocketId || "");
+  if (currentMonitoringStudentSocketId) renderModalChatMessagesForTarget(currentMonitoringStudentSocketId);
 });
 
 
@@ -4879,439 +4860,246 @@ function updateChatTemplateNoticeClass(kind) {
   }
 }
 
-function updateChatBadge() {
-  if (!chatToggleBtn || !chatNotifyDot) return;
+const chatInbox = document.getElementById("chatInbox");
+const chatSearch = document.getElementById("chatSearch");
+const chatContacts = document.getElementById("chatContacts");
+const chatUnreadFilter = document.getElementById("chatUnreadFilter");
+const showChat = bindChatPanel(chatPanel, chatToggleBtn, () => setChatPanelOpen(false));
+const mainChat = createChatView({
+  log: chatMessagesEl, input: chatInput, sendButton: chatSendBtn,
+  send: () => teacherSendChat(false),
+  retry: message => sendTeacherMessage(activeChatTargetSocketId, message),
+  onRead: () => { if (chatPanelOpen) markChatRead(activeChatTargetSocketId); },
+});
+const modalChat = createChatView({
+  log: modalChatMessagesEl, input: modalChatInput, sendButton: modalChatSendBtn,
+  send: () => teacherSendChat(true),
+  retry: message => sendTeacherMessage(currentMonitoringStudentSocketId, message),
+  onRead: () => {
+    if (isStudentModalChatOpenFor(currentMonitoringStudentSocketId)) markChatRead(currentMonitoringStudentSocketId);
+  },
+});
 
-  if (unreadStudentIds.size > 0) {
-    chatToggleBtn.classList.add("has-unread");
-    updateChatTemplateNoticeClass(getCurrentUnreadTemplateKind());
-    chatNotifyDot.classList.remove("hidden");
-    chatNotifyDot.style.display = "block";
-  } else {
-    chatToggleBtn.classList.remove("has-unread");
-    updateChatTemplateNoticeClass("");
-    chatNotifyDot.classList.add("hidden");
-    chatNotifyDot.style.display = "none";
-  }
-
-  // chatUnreadCount は「未読の生徒数」として扱う
-  chatUnreadCount = unreadStudentIds.size;
+function updateChatCounts() {
+  const count = unreadStudentIds.size;
+  updateChatCount(chatToggleBtn, chatNotifyDot, count, "人");
+  updateChatTemplateNoticeClass(getCurrentUnreadTemplateKind());
+  document.getElementById("chatUnreadCount").textContent = count;
+  const otherCount = count - Number(unreadStudentIds.has(activeChatTargetSocketId));
+  const badge = document.getElementById("chatHomeCount");
+  badge.hidden = !otherCount;
+  badge.textContent = otherCount;
+  chatHomeBtn.setAttribute("aria-label", otherCount ? `チャット一覧に戻る、他に未読${otherCount}人` : "チャット一覧に戻る");
   document.getElementById("modalToggleChat").classList.toggle("has-unread", unreadStudentIds.has(currentMonitoringStudentSocketId));
+}
+
+function updateChatBadge() {
+  updateChatCounts();
   renderTiles();
 }
 
-function updateChatHomeButton() {
-  if (!chatHomeBtn) return;
-  const show = !!activeChatTargetSocketId;
-  chatHomeBtn.classList.toggle("hidden", !show);
-  chatHomeBtn.setAttribute("aria-hidden", show ? "false" : "true");
+function markChatRead(id) {
+  if (!unreadStudentIds.delete(id)) return;
+  unreadTemplateKindsByStudentId.delete(id);
+  updateChatBadge();
+}
+
+function appendChatMessageToHistory(targetSocketId, msg) {
+  (chatHistories[targetSocketId] ||= []).push(msg);
+}
+
+function getStudentDisplayName(socketId) {
+  return studentNameMap[socketId] || latestThumbnails[socketId]?.nickname || socketId || "生徒";
+}
+
+function renderChatContacts() {
+  const focused = document.activeElement?.dataset.chatContact;
+  const unreadOnly = chatUnreadFilter.getAttribute("aria-pressed") === "true";
+  const normalize = text => text.normalize("NFKC").toLowerCase().replace(/\s/g, "");
+  const query = normalize(chatSearch.value);
+  const all = new Set([...connectedStudentSocketIds, ...Object.keys(chatHistories)]);
+  const recent = id => chatHistories[id]?.at(-1);
+  const ids = [...all].filter(id => (!unreadOnly || unreadStudentIds.has(id))
+    && normalize(getStudentDisplayName(id)).includes(query));
+  ids.sort((a, b) => Number(unreadStudentIds.has(b)) - Number(unreadStudentIds.has(a))
+    || (recent(b)?.timestamp || 0) - (recent(a)?.timestamp || 0));
+
+  const items = document.createDocumentFragment();
+  let restore;
+  for (const id of ids) {
+    const name = getStudentDisplayName(id);
+    const last = recent(id);
+    const unread = unreadStudentIds.has(id);
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "chat-contact";
+    row.dataset.chatContact = id;
+    if (unread) row.classList.add("is-unread");
+    const initial = document.createElement("span");
+    initial.className = "chat-initial";
+    initial.setAttribute("aria-hidden", "true");
+    initial.textContent = name.trim().match(/[0-9０-９]{2}$/)?.[0] || Array.from(name.trim())[0] || "人";
+    const title = document.createElement("strong");
+    title.textContent = name;
+    const time = document.createElement("time");
+    const preview = document.createElement("span");
+    preview.className = "chat-preview";
+    const notice = CHAT_TEMPLATE_NOTICE[unreadTemplateKindsByStudentId.get(id)];
+    if (last) {
+      time.textContent = chatTime(last.timestamp);
+      const prefix = last.status === "failed" ? "送信失敗　" : last.from === "me" ? "自分　" : "";
+      preview.textContent = prefix + (notice?.label || last.text);
+      if (notice) preview.dataset.template = last.templateKind;
+      if (last.status === "failed") preview.classList.add("is-failed");
+    }
+    if (!connectedStudentSocketIds.has(id)) time.textContent = "オフライン";
+    row.append(initial, title, time);
+    if (last) row.append(preview);
+    if (unread) {
+      const dot = document.createElement("span");
+      dot.className = "chat-unread-mark";
+      dot.textContent = "未読";
+      row.append(dot);
+    }
+    row.addEventListener("click", () => openChatForStudent(id));
+    items.append(row);
+    if (focused === id) restore = row;
+  }
+  if (!ids.length) {
+    const hint = document.createElement("p");
+    hint.className = "chat-empty-state";
+    hint.textContent = query ? "一致する生徒がいません" : unreadOnly ? "未読のメッセージはありません"
+      : "生徒が参加すると、ここに名前が表示されます。";
+    items.append(hint);
+  }
+  chatContacts.replaceChildren(items);
+  restore?.focus({ preventScroll: true });
+}
+
+function updateModalChatTargetLabel(targetSocketId = currentMonitoringStudentSocketId) {
+  modalChatStudentName.textContent = targetSocketId ? getStudentDisplayName(targetSocketId) : "生徒を選択";
+}
+
+function isStudentModalChatOpenFor(socketId) {
+  return !!(socketId && !chatPanelOpen && modalBackdrop.classList.contains("show") &&
+    modalChatMessagesEl.getClientRects().length && currentMonitoringStudentSocketId === socketId);
+}
+
+function renderTeacherThread(view, input, id, latest) {
+  const online = connectedStudentSocketIds.has(id);
+  const account = studentListForBoardScope.find(student => student.socketId === id)?.studentRecordId;
+  input.placeholder = online ? "メッセージを入力" : "オフラインのため送信できません";
+  input.setAttribute("aria-label", online ? `${getStudentDisplayName(id)}へのメッセージ` : input.placeholder);
+  view.render(chatHistories[id] || [], {
+    target: account ? `record:${account}` : id, disabled: !online, latest,
+    empty: id ? "まだメッセージはありません" : "",
+  });
+}
+
+function renderModalChatMessagesForTarget(id = currentMonitoringStudentSocketId, { latest = false } = {}) {
+  updateModalChatTargetLabel(id);
+  renderTeacherThread(modalChat, modalChatInput, id, latest);
+  if (isStudentModalChatOpenFor(id) && modalChat.atLatest()) markChatRead(id);
+}
+
+function renderChatMessagesForTarget(id, { latest = false, reset = false } = {}) {
+  if (reset) {
+    mainChat.reset();
+    modalChat.reset();
+    chatSearch.value = "";
+    chatUnreadFilter.setAttribute("aria-pressed", "false");
+    chatContacts.replaceChildren();
+    setChatPanelOpen(false);
+  }
+  chatHomeBtn.hidden = chatTargetSelect.hidden = chatMessagesEl.parentElement.hidden =
+    chatInput.closest("footer").hidden = !id;
+  chatPanel.querySelector(".chat-heading").hidden = chatInbox.hidden = !!id;
+  if (id && !Array.from(chatTargetSelect.options).some(option => option.value === id)) {
+    // A student can leave after sending. The history stays readable.
+    chatTargetSelect.add(new Option(getStudentDisplayName(id), id));
+  }
+  chatTargetSelect.value = id || "";
+  if (!id && chatPanelOpen) renderChatContacts();
+  renderTeacherThread(mainChat, chatInput, id, latest);
+  if (id && chatPanelOpen && mainChat.atLatest() && unreadStudentIds.has(id)) markChatRead(id);
+  else updateChatCounts();
 }
 
 function setChatPanelOpen(open) {
   chatPanelOpen = open;
-  if (!chatPanel || !chatToggleBtn) return;
-
-  if (open) teacherForms.closePanel();
-
-  chatPanel.classList.toggle("collapsed", !open);
-  updateChatHomeButton();
-  // ★ ここでは未読をリセットしない（誰を既読にしたかは render 側で管理）
-}
-
-function appendChatMessageToHistory(targetSocketId, msg) {
-  if (!chatHistories[targetSocketId]) {
-    chatHistories[targetSocketId] = [];
-  }
-  chatHistories[targetSocketId].push(msg);
-}
-
-function getStudentDisplayName(socketId) {
-  if (!socketId) return "生徒";
-  return (
-    studentNameMap[socketId] ||
-    latestThumbnails[socketId]?.nickname ||
-    socketId
-  );
-}
-
-function createChatMessageRow(message) {
-  const row = document.createElement("div");
-  row.className =
-    "chat-message-row " +
-    (message.from === "me" ? "chat-message--me" : "chat-message--them");
-
-  const meta = document.createElement("div");
-  meta.className = "chat-message-meta";
-
-  const time = new Date(message.timestamp || Date.now());
-  const timeStr = time.toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit"
-  });
-
-  if (message.from === "me") {
-    meta.textContent = `自分 • ${timeStr}`;
-  } else {
-    meta.textContent = `${message.nickname || "生徒"} • ${timeStr}`;
-  }
-
-  const bubble = document.createElement("div");
-  bubble.className = "chat-message-bubble" + (message.kind === "reaction" ? " chat-message-bubble--reaction" : "");
-  bubble.textContent = message.text;
-  if (message.kind === "image") {
-    const image = document.createElement("img");
-    image.src = message.imageData;
-    image.alt = "送信した添削画像";
-    bubble.appendChild(image);
-  }
-
-  row.appendChild(meta);
-  row.appendChild(bubble);
-  return row;
-}
-
-function updateModalChatTargetLabel(targetSocketId = currentMonitoringStudentSocketId) {
-  if (!modalChatStudentName) return;
-  modalChatStudentName.textContent = targetSocketId
-    ? getStudentDisplayName(targetSocketId)
-    : "生徒を選択中";
-}
-
-function isStudentModalChatOpenFor(socketId) {
-  return !!(
-    socketId &&
-    modalBackdrop &&
-    modalBackdrop.classList.contains("show") &&
-    modalChatMessagesEl?.getClientRects().length &&
-    currentMonitoringStudentSocketId === socketId
-  );
-}
-
-function renderModalChatMessagesForTarget(targetSocketId = currentMonitoringStudentSocketId, options = {}) {
-  if (!modalChatMessagesEl) return;
-  modalChatMessagesEl.innerHTML = "";
-  updateModalChatTargetLabel(targetSocketId);
-
-  if (isStudentModalChatOpenFor(targetSocketId) && options.markRead !== false) {
-    unreadStudentIds.delete(targetSocketId);
-    unreadTemplateKindsByStudentId.delete(targetSocketId);
-    updateChatBadge();
-  }
-
-  if (!targetSocketId) {
-    const empty = document.createElement("div");
-    empty.className = "chat-message-row chat-empty-state";
-    empty.textContent = "生徒を選択してください。";
-    modalChatMessagesEl.appendChild(empty);
-    return;
-  }
-
-  const history = chatHistories[targetSocketId] || [];
-  if (!history.length) {
-    const empty = document.createElement("div");
-    empty.className = "chat-message-row chat-empty-state";
-    empty.textContent = "まだメッセージはありません。";
-    modalChatMessagesEl.appendChild(empty);
-    return;
-  }
-
-  history.forEach(message => {
-    modalChatMessagesEl.appendChild(createChatMessageRow(message));
-  });
-  modalChatMessagesEl.scrollTop = modalChatMessagesEl.scrollHeight;
-}
-
-function renderChatMessagesForTarget(targetSocketId) {
-  if (!chatMessagesEl) return;
-  chatMessagesEl.innerHTML = "";
-  updateChatHomeButton();
-
-  // ★ 宛先が指定されているときは「その生徒を既読扱い」にする
-  if (targetSocketId) {
-    unreadStudentIds.delete(targetSocketId);
-    unreadTemplateKindsByStudentId.delete(targetSocketId);
-    updateChatBadge();
-  }
-
-  if (!targetSocketId || !chatHistories[targetSocketId]) {
-    const empty = document.createElement("div");
-    empty.className = "chat-message-row";
-    empty.textContent = "宛先の生徒を選択してください。";
-    chatMessagesEl.appendChild(empty);
-
-    const unreadList = createUnreadChatSummary([...unreadStudentIds], "新着メッセージ");
-    if (unreadList) chatMessagesEl.appendChild(unreadList);
-
-    return;
-  }
-
-  chatHistories[targetSocketId].forEach(message => {
-    chatMessagesEl.appendChild(createChatMessageRow(message));
-  });
-
-  // ★現在表示している生徒「以外」に未読がある場合、その一覧を下に表示
-  const otherUnreadIds = [...unreadStudentIds].filter(
-    id => id !== targetSocketId
-  );
-
-  const otherUnreadList = createUnreadChatSummary(otherUnreadIds, "他の生徒からの新着");
-  if (otherUnreadList) chatMessagesEl.appendChild(otherUnreadList);
-
-  chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
-  if (isStudentModalChatOpenFor(targetSocketId)) {
-    renderModalChatMessagesForTarget(targetSocketId, { markRead: false });
+  showChat(open);
+  if (open) {
+    teacherForms.closePanel();
+    renderChatMessagesForTarget(activeChatTargetSocketId, { latest: true });
+    focusChatField(activeChatTargetSocketId ? chatInput : chatSearch, chatCloseBtn);
+  } else if (isStudentModalChatOpenFor(currentMonitoringStudentSocketId)) {
+    renderModalChatMessagesForTarget();
   }
 }
 
-function openChatForStudent(socketId) {
-  if (!socketId) return;
-  if (activeChatTargetSocketId !== socketId && chatInput) chatInput.value = "";
-  activeChatTargetSocketId = socketId;
-  if (chatTargetSelect) {
-    let option = Array.from(chatTargetSelect.options).find(
-      opt => opt.value === socketId
-    );
-    if (!option) {
-      option = document.createElement("option");
-      option.value = socketId;
-      option.textContent =
-        studentNameMap[socketId] ||
-        latestThumbnails[socketId]?.nickname ||
-        socketId;
-      chatTargetSelect.appendChild(option);
-    }
-    if (option) {
-      option.selected = true;
-    }
-  }
+function openChatForStudent(id) {
+  activeChatTargetSocketId = id || "";
   setChatPanelOpen(true);
-  renderChatMessagesForTarget(socketId);
-  if (chatInput) chatInput.focus();
 }
 
-function createUnreadChatSummary(studentIds, titleText) {
-  const ids = (studentIds || []).filter(Boolean);
-  if (!ids.length) return null;
-
-  const wrap = document.createElement("div");
-  wrap.className = "chat-unread-summary chat-unread-summary--actions";
-
-  const title = document.createElement("div");
-  title.className = "chat-unread-summary-title";
-  title.textContent = titleText;
-  wrap.appendChild(title);
-
-  ids.forEach(id => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "chat-unread-item";
-
-    const templateKind = normalizeChatTemplateKind(
-      unreadTemplateKindsByStudentId.get(id) || ""
-    );
-    if (templateKind) {
-      btn.classList.add(`chat-template-notice--${templateKind}`);
-    }
-
-    const name = document.createElement("span");
-    name.className = "chat-unread-name";
-    name.textContent =
-      studentNameMap[id] ||
-      latestThumbnails[id]?.nickname ||
-      "生徒";
-
-    const history = chatHistories[id] || [];
-    const last = history[history.length - 1];
-    const preview = document.createElement("span");
-    preview.className = "chat-unread-preview";
-    preview.textContent = last?.text || "チャットを開く";
-
-    const notice = CHAT_TEMPLATE_NOTICE[templateKind] || null;
-    if (notice) {
-      const icon = document.createElement("span");
-      icon.className = "material-symbols-rounded chat-template-notice-icon";
-      icon.textContent = notice.icon;
-      name.prepend(icon);
-      preview.textContent = notice.label;
-    }
-
-    btn.appendChild(name);
-    btn.appendChild(preview);
-    btn.addEventListener("click", () => openChatForStudent(id));
-    wrap.appendChild(btn);
-  });
-
-  return wrap;
-}
-
-if (chatHomeBtn) {
-  chatHomeBtn.addEventListener("click", () => {
-    activeChatTargetSocketId = "";
-    if (chatInput) chatInput.value = "";
-    if (chatTargetSelect) {
-      chatTargetSelect.value = "";
-    }
-    renderChatMessagesForTarget("");
-  });
-  updateChatHomeButton();
-}
-
-
-if (chatToggleBtn && chatPanel) {
-  chatToggleBtn.addEventListener("click", () => {
-    setChatPanelOpen(!chatPanelOpen);
-    if (chatPanelOpen) {
-      renderChatMessagesForTarget(activeChatTargetSocketId);
-      if (chatInput) chatInput.focus();
-    }
-  });
-}
-
-if (chatCloseBtn) {
-  chatCloseBtn.addEventListener("click", () => {
-    setChatPanelOpen(false);
-  });
-}
-
-if (chatTargetSelect) {
-  chatTargetSelect.addEventListener("change", () => {
-    if (chatInput && activeChatTargetSocketId !== chatTargetSelect.value) chatInput.value = "";
-    activeChatTargetSocketId = chatTargetSelect.value || "";
-    // ★ 既読処理＋未読表示の更新は render 側に任せる
-    renderChatMessagesForTarget(activeChatTargetSocketId);
-  });
-}
-
-
-function teacherSendChat() {
-  if (!currentClassCode) {
-    alert("クラスを開始してからチャットを送信してください。");
-    return;
+chatToggleBtn.addEventListener("click", () => {
+  if (!chatPanelOpen) {
+    chatSearch.value = "";
+    chatUnreadFilter.setAttribute("aria-pressed", "false");
+    if ([...unreadStudentIds].some(id => id !== activeChatTargetSocketId)) activeChatTargetSocketId = "";
   }
-  if (!activeChatTargetSocketId) {
-    alert("宛先の生徒を選択してください。");
-    return;
-  }
-  if (!chatInput) return;
+  setChatPanelOpen(!chatPanelOpen);
+});
+chatSearch.addEventListener("input", () => {
+  chatContacts.scrollTop = 0;
+  renderChatContacts();
+});
+chatUnreadFilter.addEventListener("click", () => {
+  chatUnreadFilter.setAttribute("aria-pressed", String(chatUnreadFilter.getAttribute("aria-pressed") !== "true"));
+  chatContacts.scrollTop = 0;
+  renderChatContacts();
+});
+chatHomeBtn.addEventListener("click", () => {
+  const previous = activeChatTargetSocketId;
+  activeChatTargetSocketId = "";
+  renderChatMessagesForTarget("");
+  const row = Array.from(chatContacts.children).find(el => el.dataset.chatContact === previous);
+  (row || chatUnreadFilter).focus({ preventScroll: true });
+  row?.scrollIntoView({ block: "nearest" });
+});
+chatTargetSelect.addEventListener("change", () => openChatForStudent(chatTargetSelect.value));
 
-  const text = chatInput.value.trim();
+function teacherSendChat(fromModal, reaction = "") {
+  const id = fromModal ? currentMonitoringStudentSocketId : activeChatTargetSocketId;
+  if (!currentClassCode || !connectedStudentSocketIds.has(id)) return;
+  const emoji = Object.hasOwn(CHAT_REACTIONS, reaction) ? CHAT_REACTIONS[reaction] : "";
+  const text = emoji || (fromModal ? modalChatInput : chatInput).value.trim();
   if (!text) return;
-
-  socket.emit("teacher-chat-to-student", {
-    classCode: currentClassCode,
-    targetSocketId: activeChatTargetSocketId,
-    message: text
-  });
-
-  appendChatMessageToHistory(activeChatTargetSocketId, {
-    from: "me",
-    nickname: null,
-    text,
-    timestamp: Date.now()
-  });
-  renderChatMessagesForTarget(activeChatTargetSocketId);
-
-  chatInput.value = "";
+  const message = { from: "me", text, timestamp: Date.now(), kind: emoji ? "reaction" : "text", reaction };
+  appendChatMessageToHistory(id, message);
+  if (!emoji) (fromModal ? modalChat : mainChat).clearInput();
+  sendTeacherMessage(id, message);
 }
 
-function teacherSendModalChat() {
-  if (!currentClassCode) {
-    alert("クラスを開始してからチャットを送信してください。");
-    return;
-  }
-  const targetSocketId = currentMonitoringStudentSocketId;
-  if (!targetSocketId) {
-    alert("対象の生徒を選択してください。");
-    return;
-  }
-  if (!modalChatInput) return;
-
-  const text = modalChatInput.value.trim();
-  if (!text) return;
-
-  socket.emit("teacher-chat-to-student", {
-    classCode: currentClassCode,
-    targetSocketId,
-    message: text
-  });
-
-  appendChatMessageToHistory(targetSocketId, {
-    from: "me",
-    nickname: null,
-    text,
-    timestamp: Date.now()
-  });
-
-  modalChatInput.value = "";
-  renderModalChatMessagesForTarget(targetSocketId, { markRead: false });
-
-  if (chatPanelOpen && activeChatTargetSocketId === targetSocketId) {
-    renderChatMessagesForTarget(targetSocketId);
-  }
-}
-
-function teacherSendReaction(reaction, targetSocketId = activeChatTargetSocketId, fromModal = false) {
-  if (!currentClassCode || !targetSocketId) return;
-  if (!Object.prototype.hasOwnProperty.call(CHAT_REACTIONS, reaction)) return;
-
-  const text = CHAT_REACTIONS[reaction];
-  socket.emit("teacher-chat-to-student", {
-    classCode: currentClassCode,
-    targetSocketId,
-    message: text,
-    kind: "reaction",
-    reaction
-  });
-
-  appendChatMessageToHistory(targetSocketId, {
-    from: "me",
-    nickname: null,
-    text,
-    kind: "reaction",
-    reaction,
-    timestamp: Date.now()
-  });
-
-  if (fromModal) {
-    renderModalChatMessagesForTarget(targetSocketId, { markRead: false });
-    if (chatPanelOpen && activeChatTargetSocketId === targetSocketId) {
-      renderChatMessagesForTarget(targetSocketId);
-    }
-  } else {
-    renderChatMessagesForTarget(targetSocketId);
-  }
-}
-
-if (chatSendBtn && chatInput) {
-  chatSendBtn.addEventListener("click", teacherSendChat);
-  chatInput.addEventListener("keydown", e => {
-    if (e.key === "Enter" && !e.isComposing) {
-      e.preventDefault();
-      teacherSendChat();
-    }
-  });
-}
-
-if (modalChatSendBtn && modalChatInput) {
-  modalChatSendBtn.addEventListener("click", teacherSendModalChat);
-  modalChatInput.addEventListener("keydown", e => {
-    if (e.key === "Enter" && !e.isComposing) {
-      e.preventDefault();
-      teacherSendModalChat();
-    }
+function sendTeacherMessage(id, message) {
+  const classCode = currentClassCode;
+  if (!classCode || !connectedStudentSocketIds.has(id) || !chatHistories[id]?.includes(message)) return;
+  void deliverChatMessage(message, () => socket.emit("teacher-chat-to-student", {
+    classCode, targetSocketId: id, message: message.text, kind: message.kind, reaction: message.reaction,
+  }), latest => {
+    if (classCode !== currentClassCode) return;
+    const target = studentTileRegistry.selectedSocketId(id) || id;
+    if (chatPanelOpen && activeChatTargetSocketId === target) renderChatMessagesForTarget(target, { latest });
+    if (currentMonitoringStudentSocketId === target) renderModalChatMessagesForTarget(target, { latest });
+    if (chatPanelOpen && !activeChatTargetSocketId) renderChatContacts();
   });
 }
 
 chatReactionButtons.forEach(btn => {
-  btn.addEventListener("click", () => {
-    teacherSendReaction(btn.dataset.chatReaction || "");
-  });
+  btn.addEventListener("click", () => teacherSendChat(false, btn.dataset.chatReaction));
 });
-
 modalChatReactionButtons.forEach(btn => {
-  btn.addEventListener("click", () => {
-    teacherSendReaction(btn.dataset.modalChatReaction || "", currentMonitoringStudentSocketId, true);
-  });
+  btn.addEventListener("click", () => teacherSendChat(true, btn.dataset.modalChatReaction));
 });
 
 socket.on("chat-message", payload => {
@@ -5320,6 +5108,7 @@ socket.on("chat-message", payload => {
   if (payload.toRole !== "teacher") return;
 
   const fromId = studentTileRegistry.selectedSocketId(payload.fromSocketId) || payload.fromSocketId;
+  if (!fromId) return;
   const fromNickname = payload.fromNickname || "生徒";
   const text = payload.message;
   const timestamp = payload.timestamp || Date.now();
@@ -5342,37 +5131,17 @@ socket.on("chat-message", payload => {
   const isMainChatActive = chatPanelOpen && activeChatTargetSocketId === fromId;
   const isModalChatActive = isStudentModalChatOpenFor(fromId);
 
-  if (isMainChatActive || isModalChatActive) {
-    // 今見ている生徒からのメッセージなら、そのまま表示更新＆既読扱い
-    unreadStudentIds.delete(fromId);
-    unreadTemplateKindsByStudentId.delete(fromId);
-    updateChatBadge();
-    if (isMainChatActive) {
-      renderChatMessagesForTarget(fromId);
-    }
-    if (isModalChatActive) {
-      renderModalChatMessagesForTarget(fromId, { markRead: false });
-    }
-  } else {
-    // ★別の生徒 or パネル閉じている → 未読扱い
+  const visible = (isMainChatActive && mainChat.atLatest()) || (isModalChatActive && modalChat.atLatest());
+  if (!visible) {
     unreadStudentIds.add(fromId);
-    if (templateKind) {
-      unreadTemplateKindsByStudentId.set(fromId, templateKind);
-    } else {
-      unreadTemplateKindsByStudentId.delete(fromId);
-    }
+    if (templateKind) unreadTemplateKindsByStudentId.set(fromId, templateKind);
+    else unreadTemplateKindsByStudentId.delete(fromId);
     updateChatBadge();
-
-    // パネルが開いている場合は、現在表示中の画面に
-    // 「誰から未読があるか」を反映
-    if (chatPanelOpen) {
-      renderChatMessagesForTarget(activeChatTargetSocketId);
-    }
   }
+  if (isMainChatActive) renderChatMessagesForTarget(fromId);
+  if (isModalChatActive) renderModalChatMessagesForTarget(fromId);
+  if (chatPanelOpen && !activeChatTargetSocketId) renderChatContacts();
 });
-
-
-
 
 // ========= ノート確認ビュー（ノート点検アプリ統合部分） =========
 
@@ -5594,7 +5363,7 @@ async function sendAnnotatedImageToStudentFromModal() {
     appendChatMessageToHistory(studentSocketId, {
       from: "me", kind: "image", text: "添削画像", imageData: merged, timestamp: feedback.sentAt
     });
-    if (activeChatTargetSocketId === studentSocketId) renderChatMessagesForTarget(studentSocketId);
+    if (!activeChatTargetSocketId || activeChatTargetSocketId === studentSocketId) renderChatMessagesForTarget(activeChatTargetSocketId);
     if (currentMonitoringStudentSocketId === studentSocketId) renderModalChatMessagesForTarget(studentSocketId);
   }
   if (currentMonitoringStudentSocketId !== studentSocketId) return;

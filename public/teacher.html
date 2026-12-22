@@ -8,6 +8,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <link href="./style.css?v=tool-settings-20260818b&amp;png-stamps=20260824&amp;modal-tools=20260824&amp;student-delete=20260826&amp;timer-tool=20260826&amp;table-tool=20260827b&amp;forms=20260830b&amp;student-bulk-import=20260831&amp;form-privacy=20260831&amp;form-excel-history=20260831&amp;form-images=20260901&amp;youtube=20260831b&amp;status-hover=20260901&amp;camera-tool=20260902b&amp;history-delete=20260904&amp;media-file=20260904&amp;tile-scroll=20260908&amp;sidebar-scroll=20260909&amp;media-background=20260910&amp;media-upload=20260911&amp;word-count=20260911b&amp;security-reliability=20260912&amp;production-fixes=20260915&amp;draft-recovery=20260915&amp;text-layout=20260916&amp;redo-login=20260917&amp;shape-recognition=20260924c&amp;stamp-refresh=20260924&amp;management-delete=20260928&amp;camera-recovery=20260929&amp;camera-layout=20260930" rel="stylesheet" />
   <link href="./clear-blue.css?v=20260930-header-mode-chat&amp;classroom-ui=20261221&amp;zoom-step=20261222&amp;accounts=20261222&amp;loading=20261222" rel="stylesheet" />
+  <link href="./chat.css?v=20261222" rel="stylesheet" />
   <link href="./class-library.css?v=20261222-accounts1&amp;loading=20261222" rel="stylesheet" />
   <script type="module" src="./js/clear-blue-ui.js?v=20260918-controls&amp;classroom-ui=20261221"></script>
 </head>
@@ -143,9 +144,9 @@
         <span class="material-symbols-rounded">fact_check</span>
         <span id="formLiveDot" class="form-live-dot hidden"></span>
       <span class="control-label">フォーム</span></button>
-      <button id="chatToggleBtn" class="icon-btn" title="チャット">
+      <button id="chatToggleBtn" class="icon-btn" title="チャット" aria-label="チャット" aria-controls="chatPanel" aria-expanded="false">
         <span class="material-symbols-rounded">chat</span>
-        <span id="chatNotifyDot" class="chat-notify-dot"></span>
+        <span id="chatNotifyDot" class="chat-notify-dot" aria-hidden="true"></span>
       <span class="control-label">チャット</span></button>
     </div>
     <button id="chromeToggle" class="icon-btn chrome-toggle" type="button"
@@ -614,31 +615,47 @@
     </div>
   </div>
 
-  <!-- チャットパネル (右側スライドイン) -->
-  <aside id="chatPanel" class="chat-panel collapsed">
+  <!-- 個別チャット -->
+  <aside id="chatPanel" class="chat-panel collapsed" aria-label="個別チャット" inert>
     <header class="chat-panel-header">
-      <h3 class="chat-title">クラスチャット</h3>
-      <button id="chatHomeBtn" class="icon-btn-sm chat-home-btn hidden" title="チャット一覧">
-        <span class="material-symbols-rounded">arrow_back</span>
+      <button id="chatHomeBtn" class="chat-home-btn" type="button" aria-label="チャット一覧に戻る" hidden>
+        <span aria-hidden="true" class="material-symbols-rounded">arrow_back</span>一覧<span id="chatHomeCount" hidden></span>
       </button>
-      <button id="chatCloseBtn" class="icon-btn-sm"><span class="material-symbols-rounded">close</span></button>
-    </header>
-    <div class="chat-target-area">
-      <label>宛先: <select id="chatTargetSelect">
-          <option value="">生徒を選択</option>
-        </select></label>
-    </div>
-    <div id="chatMessages" class="chat-messages"></div>
-    <footer class="chat-input-area">
-      <div class="chat-reaction-bar" aria-label="リアクション">
-        <button type="button" data-chat-reaction="thumbs_up" title="いいね">👍</button>
-        <button type="button" data-chat-reaction="clap" title="拍手">👏</button>
-        <button type="button" data-chat-reaction="ok" title="了解">👌</button>
-        <button type="button" data-chat-reaction="idea" title="ひらめき">💡</button>
-        <button type="button" data-chat-reaction="question" title="質問">❓</button>
+      <select id="chatTargetSelect" aria-label="宛先の生徒" hidden>
+        <option value="">生徒を選択</option>
+      </select>
+      <div class="chat-heading">
+        <span class="chat-heading-icon"><span aria-hidden="true" class="material-symbols-rounded">chat</span></span>
+        <h3 class="chat-title">個別チャット</h3>
       </div>
-      <input id="chatInput" type="text" placeholder="メッセージ..." autocomplete="off" />
-      <button id="chatSendBtn" class="icon-btn-primary"><span class="material-symbols-rounded">send</span></button>
+      <button id="chatCloseBtn" type="button" class="icon-btn-sm" aria-label="チャットを閉じる"><span aria-hidden="true" class="material-symbols-rounded">close</span></button>
+    </header>
+    <section id="chatInbox" aria-label="生徒一覧">
+      <div class="chat-filters">
+        <label class="chat-search">
+          <svg class="app-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+          <input id="chatSearch" type="search" placeholder="生徒名で検索" aria-label="生徒名で検索" autocomplete="off">
+        </label>
+        <button id="chatUnreadFilter" type="button" aria-pressed="false">未読 <span id="chatUnreadCount">0</span></button>
+      </div>
+      <div id="chatContacts"></div>
+    </section>
+    <div class="chat-thread" hidden>
+      <div id="chatMessages" class="chat-messages" tabindex="0" role="log" aria-label="メッセージ" aria-relevant="additions"></div>
+      <button class="chat-jump" type="button" hidden><span aria-hidden="true" class="material-symbols-rounded">arrow_downward</span>新着メッセージ</button>
+    </div>
+    <footer class="chat-input-area chat-composer" hidden>
+      <div class="chat-reaction-bar" role="group" aria-label="リアクションをすぐに送信">
+        <button type="button" data-chat-reaction="thumbs_up" title="いいね" aria-label="いいねを送信">👍</button>
+        <button type="button" data-chat-reaction="clap" title="拍手" aria-label="拍手を送信">👏</button>
+        <button type="button" data-chat-reaction="ok" title="了解" aria-label="了解を送信">👌</button>
+        <button type="button" data-chat-reaction="idea" title="ひらめき" aria-label="ひらめきを送信">💡</button>
+        <button type="button" data-chat-reaction="question" title="質問" aria-label="質問を送信">❓</button>
+      </div>
+      <div class="chat-compose-row">
+        <textarea id="chatInput" rows="1" placeholder="メッセージを入力" aria-label="メッセージを入力" title="Enter で送信、Shift + Enter で改行" autocomplete="off"></textarea>
+        <button id="chatSendBtn" type="button" class="icon-btn-primary" title="送信" aria-label="送信" disabled><span aria-hidden="true" class="material-symbols-rounded">send</span></button>
+      </div>
     </footer>
   </aside>
 
@@ -902,19 +919,22 @@
                 <div id="modalChatStudentName" class="student-modal-chat-target">生徒を選択中</div>
               </div>
             </header>
-            <div id="modalChatMessages" class="student-modal-chat-messages"></div>
-            <footer class="student-modal-chat-input">
-              <div class="chat-reaction-bar chat-reaction-bar--modal" aria-label="リアクション">
-                <button type="button" data-modal-chat-reaction="thumbs_up" title="いいね">👍</button>
-                <button type="button" data-modal-chat-reaction="clap" title="拍手">👏</button>
-                <button type="button" data-modal-chat-reaction="ok" title="了解">👌</button>
-                <button type="button" data-modal-chat-reaction="idea" title="ひらめき">💡</button>
-                <button type="button" data-modal-chat-reaction="question" title="質問">❓</button>
+            <div class="chat-thread">
+              <div id="modalChatMessages" class="student-modal-chat-messages" tabindex="0" role="log" aria-label="メッセージ" aria-relevant="additions"></div>
+              <button class="chat-jump" type="button" hidden><span aria-hidden="true" class="material-symbols-rounded">arrow_downward</span>新着メッセージ</button>
+            </div>
+            <footer class="student-modal-chat-input chat-composer">
+              <div class="chat-reaction-bar" role="group" aria-label="リアクションをすぐに送信">
+                <button type="button" data-modal-chat-reaction="thumbs_up" title="いいね" aria-label="いいねを送信">👍</button>
+                <button type="button" data-modal-chat-reaction="clap" title="拍手" aria-label="拍手を送信">👏</button>
+                <button type="button" data-modal-chat-reaction="ok" title="了解" aria-label="了解を送信">👌</button>
+                <button type="button" data-modal-chat-reaction="idea" title="ひらめき" aria-label="ひらめきを送信">💡</button>
+                <button type="button" data-modal-chat-reaction="question" title="質問" aria-label="質問を送信">❓</button>
               </div>
-              <input id="modalChatInput" type="text" placeholder="メッセージ..." autocomplete="off" />
-              <button id="modalChatSendBtn" class="icon-btn-primary" title="送信" aria-label="送信">
-                <span class="material-symbols-rounded">send</span>
-              </button>
+              <div class="chat-compose-row">
+                <textarea id="modalChatInput" rows="1" placeholder="メッセージを入力" aria-label="メッセージを入力" title="Enter で送信、Shift + Enter で改行" autocomplete="off"></textarea>
+                <button id="modalChatSendBtn" type="button" class="icon-btn-primary" title="送信" aria-label="送信" disabled><span aria-hidden="true" class="material-symbols-rounded">send</span></button>
+              </div>
             </footer>
           </section>
           </div>
@@ -962,7 +982,7 @@
   <script src="./js/local-config-loader.js"></script>
   <script src="./js/legacy-socket-loader.js"></script>
   <!-- モジュール -->
-  <script type="module" src="./js/teacher.js?v=monitor-sync-20260819-modal-image-viewport-20260822-draw-style-20260824-modal-tools-20260824&amp;highlighter-settings=20260824&amp;png-stamps=20260824&amp;realtime-scale=20260902&amp;asset-lifecycle=20260824&amp;realtime-duplex=20260824&amp;session-recovery=20260824&amp;eraser-hit=20260825&amp;student-delete=20260826&amp;timer-tool=20260826&amp;table-tool=20260901b&amp;forms=20260830b&amp;student-bulk-import=20260831b&amp;form-privacy=20260831&amp;form-excel-history=20260831&amp;form-images=20260901&amp;youtube=20260831b&amp;assignments=20260901b&amp;camera-tool=20260902b&amp;edit-selection=20260902&amp;history-delete=20260904&amp;new-board=20260904b&amp;auth-singleton=20260904&amp;media-file=20260904&amp;mode-presence=20260905&amp;auth-load=20260905&amp;pdf-render=20260905&amp;insert-auto-select=20260905&amp;zoom-step=20261222b&amp;media-background=20260910&amp;media-upload=20260911&amp;ruled-spacing=20260911&amp;word-count=20260911b&amp;text-live=20260929&amp;tooltip=20260929&delete-sync=20260911&amp;security-reliability=20260912&amp;production-fixes=20260915&amp;draft-recovery=20260915&amp;text-layout=20260916&amp;redo-login=20260917&amp;clear-blue=20260917&amp;independent-controls=20260918&amp;laser=20260922&amp;compact-pages=20260923&amp;shape-recognition=20260924c&amp;arrow-tip=20260924&amp;stamp-refresh=20260924&amp;management-delete=20260928&amp;teacher-mode-position=20260929&monitor-recovery=20260929&amp;student-tiles=20260930&amp;camera-layout=20260930&amp;notebook-modal=20261023&amp;modal-student-name=20261117&amp;individual-boards=20261221&amp;classroom-ui=20261221&amp;library=20261222-accounts1&amp;loading=20261222&amp;ipad=20261222"></script>
+  <script type="module" src="./js/teacher.js?v=monitor-sync-20260819-modal-image-viewport-20260822-draw-style-20260824-modal-tools-20260824&amp;highlighter-settings=20260824&amp;png-stamps=20260824&amp;realtime-scale=20260902&amp;asset-lifecycle=20260824&amp;realtime-duplex=20260824&amp;session-recovery=20260824&amp;eraser-hit=20260825&amp;student-delete=20260826&amp;timer-tool=20260826&amp;table-tool=20260901b&amp;forms=20260830b&amp;student-bulk-import=20260831b&amp;form-privacy=20260831&amp;form-excel-history=20260831&amp;form-images=20260901&amp;youtube=20260831b&amp;assignments=20260901b&amp;camera-tool=20260902b&amp;edit-selection=20260902&amp;history-delete=20260904&amp;new-board=20260904b&amp;auth-singleton=20260904&amp;media-file=20260904&amp;mode-presence=20260905&amp;auth-load=20260905&amp;pdf-render=20260905&amp;insert-auto-select=20260905&amp;zoom-step=20261222b&amp;media-background=20260910&amp;media-upload=20260911&amp;ruled-spacing=20260911&amp;word-count=20260911b&amp;text-live=20260929&amp;tooltip=20260929&delete-sync=20260911&amp;security-reliability=20260912&amp;production-fixes=20260915&amp;draft-recovery=20260915&amp;text-layout=20260916&amp;redo-login=20260917&amp;clear-blue=20260917&amp;independent-controls=20260918&amp;laser=20260922&amp;compact-pages=20260923&amp;shape-recognition=20260924c&amp;arrow-tip=20260924&amp;stamp-refresh=20260924&amp;management-delete=20260928&amp;teacher-mode-position=20260929&monitor-recovery=20260929&amp;student-tiles=20260930&amp;camera-layout=20260930&amp;notebook-modal=20261023&amp;modal-student-name=20261117&amp;individual-boards=20261221&amp;classroom-ui=20261221&amp;library=20261222-accounts1&amp;loading=20261222&amp;ipad=20261222&amp;chat=20261222"></script>
 </body>
 
 </html>

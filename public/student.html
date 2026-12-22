@@ -8,6 +8,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <link href="./style.css?v=chat-panel-fit-20260824c&amp;notebook-ui=20260824b&amp;login-flow=20260824&amp;png-stamps=20260824&amp;password-visibility=20260825&amp;timer-tool=20260826&amp;table-tool=20260827b&amp;forms=20260830b&amp;form-history=20260831&amp;form-images=20260901&amp;youtube=20260831b&amp;status-hover=20260901&amp;camera-tool=20260902b&amp;history-delete=20260904&amp;media-file=20260904&amp;sidebar-scroll=20260909&amp;media-background=20260910&amp;media-upload=20260911&amp;word-count=20260911b&amp;security-reliability=20260912&amp;production-fixes=20260915&amp;draft-recovery=20260915&amp;text-layout=20260916&amp;redo-login=20260917&amp;shape-recognition=20260924c&amp;stamp-refresh=20260924&amp;camera-recovery=20260929&amp;camera-layout=20260930&amp;notebook-phase=20261022&amp;form-drafts=20261221" rel="stylesheet" />
   <link href="./clear-blue.css?v=20260930-student-login-fit&amp;classroom-ui=20261221&amp;zoom-step=20261222&amp;accounts=20261222&amp;loading=20261222" rel="stylesheet" />
+  <link href="./chat.css?v=20261222" rel="stylesheet" />
   <link href="./class-library.css?v=20261222-accounts1&amp;loading=20261222" rel="stylesheet" />
   <script type="module" src="./js/clear-blue-ui.js?v=20260918-controls&amp;classroom-ui=20261221"></script>
 </head>
@@ -251,9 +252,9 @@
           <span class="control-label">ノート提出</span></button>
         </div>
       </div>
-      <button id="chatToggleBtn" class="icon-btn" title="チャット">
+      <button id="chatToggleBtn" class="icon-btn" title="チャット" aria-label="チャット" aria-controls="chatPanel" aria-expanded="false">
         <span class="material-symbols-rounded">chat</span>
-        <span id="chatNotifyDot" class="chat-notify-dot"></span>
+        <span id="chatNotifyDot" class="chat-notify-dot" aria-hidden="true"></span>
       <span class="control-label">チャット</span></button>
     </div>
     <button id="chromeToggle" class="icon-btn chrome-toggle" type="button"
@@ -412,37 +413,43 @@
     </div>
   </div>
 
-  <!-- チャットパネル (右側スライドイン) -->
-  <aside id="chatPanel" class="chat-panel collapsed">
+  <!-- 個別チャット -->
+  <aside id="chatPanel" class="chat-panel collapsed" aria-label="先生とのチャット" inert>
     <header class="chat-panel-header">
-      <h3 class="chat-title">教員とのチャット</h3>
-      <button id="chatCloseBtn" class="icon-btn-sm"><span class="material-symbols-rounded">close</span></button>
-    </header>
-    <div class="chat-target-area chat-target-area--student">
-      教員との個別チャット
-    </div>
-    <div class="chat-template-area" aria-label="メッセージテンプレート">
-      <button class="chat-template-btn chat-template-btn--question" type="button" data-chat-template="先生、質問があります。">
-        質問があります
-      </button>
-      <button class="chat-template-btn chat-template-btn--repeat" type="button" data-chat-template="もう一度説明してください。">
-        もう一度
-      </button>
-      <button class="chat-template-btn chat-template-btn--check" type="button" data-chat-template="できました。確認お願いします。">
-        確認お願いします
-      </button>
-    </div>
-    <div id="chatMessages" class="chat-messages"></div>
-    <footer class="chat-input-area">
-      <div class="chat-reaction-bar" aria-label="リアクション">
-        <button type="button" data-chat-reaction="thumbs_up" title="いいね">👍</button>
-        <button type="button" data-chat-reaction="clap" title="拍手">👏</button>
-        <button type="button" data-chat-reaction="ok" title="了解">👌</button>
-        <button type="button" data-chat-reaction="idea" title="ひらめき">💡</button>
-        <button type="button" data-chat-reaction="question" title="質問">❓</button>
+      <div class="chat-heading">
+        <span class="chat-heading-icon"><span aria-hidden="true" class="material-symbols-rounded">chat</span></span>
+        <h3 class="chat-title">先生とのチャット</h3>
       </div>
-      <input id="chatInput" type="text" placeholder="メッセージ..." autocomplete="off" />
-      <button id="chatSendBtn" class="icon-btn-primary"><span class="material-symbols-rounded">send</span></button>
+      <button id="chatCloseBtn" type="button" class="icon-btn-sm" aria-label="チャットを閉じる"><span aria-hidden="true" class="material-symbols-rounded">close</span></button>
+    </header>
+    <div class="chat-thread">
+      <div id="chatMessages" class="chat-messages" tabindex="0" role="log" aria-label="メッセージ" aria-relevant="additions"></div>
+      <button class="chat-jump" type="button" hidden><span aria-hidden="true" class="material-symbols-rounded">arrow_downward</span>新着メッセージ</button>
+    </div>
+    <footer class="chat-input-area chat-composer">
+      <span class="chat-quick-label">タップですぐに送信</span>
+      <div class="chat-template-area" role="group" aria-label="定型文をすぐに送信">
+        <button type="button" data-chat-template-kind="question" data-chat-template="先生、質問があります。" class="chat-template-btn chat-template-btn--question">
+          <svg class="app-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4.7 2.5c-1 .7-1.7 1-1.7 2.5m0 3v.1"/></svg>質問です
+        </button>
+        <button type="button" data-chat-template-kind="repeat" data-chat-template="もう一度説明してください。" class="chat-template-btn chat-template-btn--repeat">
+          <svg class="app-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 6M4 4v6h6"/></svg>もう一度
+        </button>
+        <button type="button" data-chat-template-kind="check" data-chat-template="できました。確認お願いします。" class="chat-template-btn chat-template-btn--check">
+          <span aria-hidden="true" class="material-symbols-rounded">fact_check</span>できました
+        </button>
+      </div>
+      <div class="chat-reaction-bar" role="group" aria-label="リアクションをすぐに送信">
+        <button type="button" data-chat-reaction="thumbs_up" title="いいね" aria-label="いいねを送信">👍</button>
+        <button type="button" data-chat-reaction="clap" title="拍手" aria-label="拍手を送信">👏</button>
+        <button type="button" data-chat-reaction="ok" title="了解" aria-label="了解を送信">👌</button>
+        <button type="button" data-chat-reaction="idea" title="ひらめき" aria-label="ひらめきを送信">💡</button>
+        <button type="button" data-chat-reaction="question" title="質問" aria-label="質問を送信">❓</button>
+      </div>
+      <div class="chat-compose-row">
+        <textarea id="chatInput" rows="1" placeholder="メッセージを入力" aria-label="メッセージを入力" title="Enter で送信、Shift + Enter で改行" autocomplete="off"></textarea>
+        <button id="chatSendBtn" type="button" class="icon-btn-primary" title="送信" aria-label="送信" disabled><span aria-hidden="true" class="material-symbols-rounded">send</span></button>
+      </div>
     </footer>
   </aside>
 
@@ -710,7 +717,7 @@
   <script src="./js/legacy-socket-loader.js"></script>
   <script src="./js/password-visibility.js?v=20260825&amp;signup-visibility=20260930&amp;security-reliability=20260912&amp;production-fixes=20260915&amp;draft-recovery=20260915"></script>
   <!-- モジュール -->
-  <script type="module" src="./js/student.js?v=monitor-sync-20260819&amp;ui=notebook-ui-20260824b&amp;draw-style=20260824&amp;highlighter-settings=20260824&amp;login-flow=20260824&amp;png-stamps=20260824&amp;chat-panel-fit=20260824c&amp;realtime-scale=20260902&amp;asset-lifecycle=20260824&amp;realtime-duplex=20260824&amp;session-recovery=20260824&amp;eraser-hit=20260825&amp;timer-tool=20260826&amp;table-tool=20260901b&amp;forms=20260830&amp;form-history=20260831&amp;form-images=20260901&amp;youtube=20260831b&amp;assignments=20260831&amp;camera-tool=20260902b&amp;edit-selection=20260902&amp;history-delete=20260904&amp;new-board=20260904b&amp;auth-singleton=20260904&amp;media-file=20260904&amp;mode-presence=20260905&amp;auth-load=20260905&amp;pdf-render=20260905&amp;insert-auto-select=20260905&amp;zoom-step=20261222b&amp;media-background=20260910&amp;media-upload=20260911&amp;ruled-spacing=20260911&amp;word-count=20260911b&amp;text-live=20260929&amp;tooltip=20260929&delete-sync=20260911&amp;security-reliability=20260912&amp;production-fixes=20260915&amp;draft-recovery=20260915&amp;text-layout=20260916&amp;thumbnail-idle=20260916&amp;redo-login=20260917&amp;clear-blue=20260917&amp;independent-controls=20260918&amp;laser=20260922&amp;compact-pages=20260923&amp;shape-recognition=20260924c&amp;arrow-tip=20260924&amp;stamp-refresh=20260924&monitor-recovery=20260929&amp;camera-layout=20260930&amp;notebook-phase=20261022&amp;notebook-refresh=20261022&amp;notebook-modal=20261023&amp;notebook-camera=20261023&amp;individual-boards=20261221&amp;classroom-ui=20261221&amp;library=20261222-accounts1&amp;loading=20261222&amp;ipad=20261222"></script>
+  <script type="module" src="./js/student.js?v=monitor-sync-20260819&amp;ui=notebook-ui-20260824b&amp;draw-style=20260824&amp;highlighter-settings=20260824&amp;login-flow=20260824&amp;png-stamps=20260824&amp;chat-panel-fit=20260824c&amp;realtime-scale=20260902&amp;asset-lifecycle=20260824&amp;realtime-duplex=20260824&amp;session-recovery=20260824&amp;eraser-hit=20260825&amp;timer-tool=20260826&amp;table-tool=20260901b&amp;forms=20260830&amp;form-history=20260831&amp;form-images=20260901&amp;youtube=20260831b&amp;assignments=20260831&amp;camera-tool=20260902b&amp;edit-selection=20260902&amp;history-delete=20260904&amp;new-board=20260904b&amp;auth-singleton=20260904&amp;media-file=20260904&amp;mode-presence=20260905&amp;auth-load=20260905&amp;pdf-render=20260905&amp;insert-auto-select=20260905&amp;zoom-step=20261222b&amp;media-background=20260910&amp;media-upload=20260911&amp;ruled-spacing=20260911&amp;word-count=20260911b&amp;text-live=20260929&amp;tooltip=20260929&delete-sync=20260911&amp;security-reliability=20260912&amp;production-fixes=20260915&amp;draft-recovery=20260915&amp;text-layout=20260916&amp;thumbnail-idle=20260916&amp;redo-login=20260917&amp;clear-blue=20260917&amp;independent-controls=20260918&amp;laser=20260922&amp;compact-pages=20260923&amp;shape-recognition=20260924c&amp;arrow-tip=20260924&amp;stamp-refresh=20260924&monitor-recovery=20260929&amp;camera-layout=20260930&amp;notebook-phase=20261022&amp;notebook-refresh=20261022&amp;notebook-modal=20261023&amp;notebook-camera=20261023&amp;individual-boards=20261221&amp;classroom-ui=20261221&amp;library=20261222-accounts1&amp;loading=20261222&amp;ipad=20261222&amp;chat=20261222"></script>
 
 </body>
 

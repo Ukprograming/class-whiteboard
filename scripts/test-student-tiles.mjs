@@ -68,7 +68,7 @@ const c = vm.createContext({
   socket: { on: (name, fn) => { handlers[name] = fn; }, emit: (name, payload) => { sent.push({ name, ...payload }); } },
   document: { createElement: tag => new Element(tag), getElementById: () => null, querySelectorAll: () => [] },
   tileGrid: new Element("div"), chatTargetSelect: new Element("select"),
-  chatInput: {value:""}, renderChatMessagesForTarget() {},
+  chatInput: {value:""}, renderChatMessagesForTarget() {}, renderModalChatMessagesForTarget() {},
   connectedStudentSocketIds: new Set(), latestThumbnails: {}, latestModeByStudent: {}, latestViewportByStudent: {},
   currentClassCode: "A", currentTeacherViewMode: "student", supabaseEnabled: true,
   studentListForBoardScope: [], studentNameMap: {}, studentsInfo: {},

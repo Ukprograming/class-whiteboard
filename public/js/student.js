@@ -1,3 +1,4 @@
+import { bindChatPanel, CHAT_REACTIONS, createChatView, deliverChatMessage, focusChatField, updateChatCount } from "./chat-ui.mjs?v=20261222";
 import { recordDiagnostic } from "./diagnostics.mjs?v=monitor-recovery-20260929";
 import { notebookImageSize, encodeNotebookImage, openNotebookCamera } from "./notebook-image.mjs?v=20261023-camera4k";
 // public/js/student.js
@@ -91,13 +92,6 @@ const chatTemplateButtons = Array.from(
   document.querySelectorAll("[data-chat-template]")
 );
 const CHAT_TEMPLATE_KINDS = ["question", "repeat", "check"];
-const CHAT_REACTIONS = {
-  thumbs_up: "👍",
-  clap: "👏",
-  ok: "👌",
-  idea: "💡",
-  question: "❓"
-};
 const chatReactionButtons = Array.from(
   document.querySelectorAll("[data-chat-reaction]")
 );
@@ -1815,24 +1809,7 @@ function updateModeUI({ notifyRealtime = true } = {}) {
 
   updateNotebookCaptureLayout();
 
-  // チャット入力の有効/無効（特定のモードでのみ有効）
-  if (chatInput && chatSendBtn) {
-    const canChat = CHAT_ENABLED_MODES.includes(viewMode);
-
-    chatInput.disabled = !canChat;
-    chatSendBtn.disabled = !canChat;
-    chatTemplateButtons.forEach(btn => {
-      btn.disabled = !canChat;
-    });
-    chatReactionButtons.forEach(btn => {
-      btn.disabled = !canChat;
-    });
-    chatInput.placeholder = canChat
-      ? "メッセージを入力"
-      : "この画面ではチャットは使えません";
-  }
-
-
+  if (chatPanelOpen) renderStudentChatMessages();
 
   // ノート提出モード以外ではカメラ停止（通信量を抑える）
   if (viewMode !== "notebook") {
@@ -1970,173 +1947,65 @@ if (modeNotebookBtn) {
    チャット：共通関数（生徒）
    ======================================== */
 
-// 🔴 通知ドット制御関数を追加
-function showStudentChatNotifyDot() {
-  if (!chatNotifyDot) return;
-  // Tailwind の hidden を使っている場合に対応
-  chatNotifyDot.classList.remove("hidden");
-  chatNotifyDot.style.display = "block";
-}
+const showChat = chatPanel && bindChatPanel(chatPanel, chatToggleBtn, () => setChatPanelOpen(false));
+const studentChat = chatPanel && createChatView({
+  log: chatMessagesEl, input: chatInput, sendButton: chatSendBtn,
+  send: () => studentSendChat(), retry: sendStudentMessage,
+  openImage: openFeedbackImage, onRead: () => setStudentUnread(0),
+});
 
-function hideStudentChatNotifyDot() {
-  if (!chatNotifyDot) return;
-  chatNotifyDot.classList.add("hidden");
-  chatNotifyDot.style.display = "none";
+function setStudentUnread(count) {
+  chatUnreadCount = count;
+  updateChatCount(chatToggleBtn, chatNotifyDot, count, "件");
 }
 
 function setChatPanelOpen(open) {
+  if (!showChat) return;
   chatPanelOpen = open;
-  if (!chatPanel || !chatToggleBtn) return;
-
-  if (open) setStudentAssignmentPanelOpen(false);
-
-  chatPanel.classList.toggle("collapsed", !open);
-  if (open) {
-    // 開いたら未読リセット ＆ 通知ドット消す
-    chatUnreadCount = 0;
-    chatToggleBtn.classList.remove("has-unread");
-    hideStudentChatNotifyDot();
-  }
+  showChat(open);
+  if (!open) return;
+  setStudentAssignmentPanelOpen(false);
+  renderStudentChatMessages(true);
+  setStudentUnread(0);
+  focusChatField(chatInput, chatCloseBtn);
 }
 
-function renderStudentChatMessages() {
-  if (!chatMessagesEl) return;
-  chatMessagesEl.innerHTML = "";
-
-  if (!chatMessages.length) {
-    const empty = document.createElement("div");
-    empty.className = "chat-message-row";
-    empty.textContent = "メッセージはまだありません。";
-    chatMessagesEl.appendChild(empty);
-    return;
-  }
-
-  chatMessages.forEach(m => {
-    const row = document.createElement("div");
-    row.className =
-      "chat-message-row " +
-      (m.from === "me" ? "chat-message--me" : "chat-message--them");
-
-    const meta = document.createElement("div");
-    meta.className = "chat-message-meta";
-
-    const time = new Date(m.timestamp || Date.now());
-    const timeStr = time.toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit"
-    });
-
-    if (m.from === "me") {
-      meta.textContent = `自分 • ${timeStr}`;
-    } else {
-      meta.textContent = `${m.nickname || "先生"} • ${timeStr}`;
-    }
-
-    const bubble = document.createElement("div");
-    bubble.className = "chat-message-bubble" + (m.kind === "reaction" ? " chat-message-bubble--reaction" : "");
-    if (m.kind === "image") {
-      const open = document.createElement("button");
-      open.type = "button";
-      open.className = "chat-correction";
-      const thumb = document.createElement("img");
-      thumb.alt = "添削画像を拡大する";
-      thumb.addEventListener("load", () => {
-        if (m === chatMessages.at(-1)) chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
-      });
-      thumb.src = m.imageData;
-      open.append(thumb, "添削画像を開く");
-      open.addEventListener("click", () => openFeedbackImage(m.imageData));
-      bubble.appendChild(open);
-    } else {
-      bubble.textContent = m.text;
-    }
-
-    row.appendChild(meta);
-    row.appendChild(bubble);
-    chatMessagesEl.appendChild(row);
-  });
-
-  chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+function canSendChat() {
+  return !!(currentClassCode && nickname && CHAT_ENABLED_MODES.includes(viewMode));
 }
 
-// チャットパネル開閉
-if (chatToggleBtn && chatPanel) {
-  chatToggleBtn.addEventListener("click", () => {
-    setChatPanelOpen(!chatPanelOpen);
-    if (chatPanelOpen) {
-      renderStudentChatMessages();
-      chatPanel.scrollLeft = 0;
-      if (chatInput) chatInput.focus({ preventScroll: true });
-    }
+function renderStudentChatMessages(latest = false) {
+  chatInput.placeholder = canSendChat() ? "メッセージを入力" : "この画面では送信できません";
+  studentChat.render(chatMessages, {
+    target: currentClassCode, disabled: !canSendChat(), latest,
+    empty: "先生だけに届きます。\n下のボタンからも質問できます。",
   });
 }
 
-if (chatCloseBtn) {
-  chatCloseBtn.addEventListener("click", () => {
-    setChatPanelOpen(false);
-  });
-}
+chatToggleBtn?.addEventListener("click", () => setChatPanelOpen(!chatPanelOpen));
 
-// 生徒 → 教員 チャット送信
 function studentSendChat(templateText = "", templateKind = "", reaction = "") {
-  const presetText = typeof templateText === "string" ? templateText : "";
-  const normalizedTemplateKind = CHAT_TEMPLATE_KINDS.includes(templateKind)
-    ? templateKind
-    : "";
-  const normalizedReaction = Object.prototype.hasOwnProperty.call(CHAT_REACTIONS, reaction)
-    ? reaction
-    : "";
-
-  if (!currentClassCode || !nickname) {
-    alert("クラスに参加してからチャットを送信してください。");
-    return;
-  }
-
-  // ★条件: 特定の表示モードのときのみチャット可能
-  if (!CHAT_ENABLED_MODES.includes(viewMode)) {
-    alert("この画面ではチャットを送信できません。");
-    return;
-  }
-
-  if (!chatInput && !presetText && !normalizedReaction) return;
-
-  const text = normalizedReaction
-    ? CHAT_REACTIONS[normalizedReaction]
-    : (presetText || chatInput.value).trim();
+  if (!canSendChat()) return;
+  const emoji = Object.hasOwn(CHAT_REACTIONS, reaction) ? CHAT_REACTIONS[reaction] : "";
+  const text = emoji || templateText || chatInput.value.trim();
   if (!text) return;
-
-  socket.emit("student-chat-to-teacher", {
-    classCode: currentClassCode,
-    nickname,
-    message: text,
-    templateKind: normalizedTemplateKind,
-    kind: normalizedReaction ? "reaction" : "text",
-    reaction: normalizedReaction
-  });
-
-  chatMessages.push({
-    from: "me",
-    nickname: null,
-    text,
-    templateKind: normalizedTemplateKind,
-    kind: normalizedReaction ? "reaction" : "text",
-    reaction: normalizedReaction,
-    timestamp: Date.now()
-  });
-  renderStudentChatMessages();
-
-  if (!presetText && chatInput) {
-    chatInput.value = "";
-  }
+  const message = {
+    from: "me", text, templateKind, kind: emoji ? "reaction" : "text",
+    reaction, timestamp: Date.now(),
+  };
+  chatMessages.push(message);
+  if (!templateText && !emoji) studentChat.clearInput();
+  sendStudentMessage(message);
 }
 
-if (chatSendBtn && chatInput) {
-  chatSendBtn.addEventListener("click", studentSendChat);
-  chatInput.addEventListener("keydown", e => {
-    if (e.key === "Enter" && !e.isComposing) {
-      e.preventDefault();
-      studentSendChat();
-    }
+function sendStudentMessage(message) {
+  if (!canSendChat() || !chatMessages.includes(message)) return;
+  const { text, templateKind, kind, reaction } = message;
+  void deliverChatMessage(message, () => socket.emit("student-chat-to-teacher", {
+    classCode: currentClassCode, nickname, message: text, templateKind, kind, reaction,
+  }), latest => {
+    if (chatPanelOpen) renderStudentChatMessages(latest);
+    if (latest) setStudentUnread(0);
   });
 }
 
@@ -2403,7 +2272,7 @@ socket.on("request-highres", () => {
 // ========= チャット受信（生徒） =========
 socket.on("chat-message", payload => {
   if (!payload) return;
-  if (payload.toRole !== "student") return;
+  if (payload.toRole !== "student" || !currentClassCode || (payload.classCode && payload.classCode !== currentClassCode)) return;
 
   const fromNickname = payload.fromNickname || "先生";
   const text = payload.message;
@@ -2421,14 +2290,8 @@ socket.on("chat-message", payload => {
 
 function receiveTeacherMessage(message) {
   chatMessages.push(message);
-  if (chatPanelOpen) {
-    renderStudentChatMessages();
-  } else if (chatToggleBtn) {
-    chatUnreadCount += 1;
-    chatToggleBtn.classList.add("has-unread");
-    // ★ ここを追加：通知ドット点灯
-    showStudentChatNotifyDot();
-  }
+  if (!chatPanelOpen || !studentChat.atLatest()) setStudentUnread(chatUnreadCount + 1);
+  if (chatPanelOpen) renderStudentChatMessages();
 }
 /* ========================================
    ノート提出（カメラ / 台形補正）関連
