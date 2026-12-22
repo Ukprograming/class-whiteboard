@@ -187,6 +187,7 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
   }
 
   let currentTab = "live";
+  let tabRequest = 0;
   let templates = [];
   let history = [];
   let activeRun = null;
@@ -211,6 +212,7 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
 
   function setStatus(message = "", isError = false) {
     if (!statusEl) return;
+    statusEl.classList.remove("loading-inline");
     statusEl.textContent = message;
     statusEl.classList.toggle("is-error", !!isError);
   }
@@ -259,14 +261,21 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
   }
 
   async function refreshVisibleTab() {
+    const request = ++tabRequest;
+    const tab = currentTab;
+    const labels = { live: "実施中のフォーム", templates: "保存済みのフォーム", history: "実施履歴" };
+    setStatus(labels[tab] + "を読み込んでいます…");
+    statusEl?.classList.add("loading-inline");
     try {
-      setStatus("");
-      if (currentTab === "templates") await refreshTemplates();
-      if (currentTab === "history") await refreshHistory();
-      if (currentTab === "live") await refreshActiveRun();
+      if (tab === "templates") await refreshTemplates();
+      if (tab === "history") await refreshHistory();
+      if (tab === "live") await refreshActiveRun();
     } catch (error) {
+      if (request !== tabRequest) return;
       console.error("Failed to refresh form panel", error);
       setStatus(error?.message || "フォーム情報を読み込めませんでした。", true);
+    } finally {
+      if (request === tabRequest && statusEl?.classList.contains("loading-inline")) setStatus("");
     }
   }
 
@@ -732,12 +741,12 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
         return true;
       }
       renderLiveResults();
-      setStatus("");
+      if (currentTab === "live") setStatus("");
       return true;
     } catch (error) {
       if (!isCurrent() || request < lastAppliedResponse) return false;
       console.error("Failed to refresh form responses", error);
-      setStatus("回答集計を更新できませんでした。", true);
+      if (currentTab === "live") setStatus("回答集計を更新できませんでした。", true);
       return false;
     }
   }
@@ -1256,6 +1265,7 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
     if (!window.confirm(`「${activeRun.title}」の回答受付を終了しますか？`)) return;
     try {
       closeRunBtn.disabled = true;
+      setStatus("回答受付を終了しています…");
       const classCode = getClassCode?.();
       const runId = activeRun.id;
       activeRunRefreshToken += 1;
@@ -1285,6 +1295,7 @@ export function initTeacherForms({ socket, getClassCode, onOpen } = {}) {
   async function deleteTemplate(template) {
     if (!window.confirm(`保存済みフォーム「${template.title}」を削除しますか？\n過去の実施結果は削除されません。`)) return;
     try {
+      setStatus("フォームを削除しています…");
       const imagePaths = template.questions
         .map((question) => question.image_path || question.imagePath)
         .filter(Boolean);

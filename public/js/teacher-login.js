@@ -57,6 +57,7 @@ function renderSavedClasses() {
   }
 }
 
+setLoginPending(false);
 if (!supabaseEnabled) renderSavedClasses();
 
 if (new URLSearchParams(window.location.search).get("registered") === "1") {
@@ -69,7 +70,7 @@ if (form && supabaseEnabled) {
     if (loginInProgress) return;
 
     setLoginPending(true);
-    setMessage("ログイン中…");
+    setMessage("");
 
     const email = emailInput?.value.trim();
     const password = passwordInput?.value || "";
@@ -101,6 +102,6 @@ if (form && supabaseEnabled) {
       return;
     }
     setLoginPending(true);
-    setMessage("ログイン中…");
+    setMessage("");
   });
 }

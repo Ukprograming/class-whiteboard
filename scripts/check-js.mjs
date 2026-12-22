@@ -26,6 +26,7 @@ const moduleFiles = [
   "public/js/media-limits.mjs",
   "public/js/resumable-upload.mjs",
   "public/js/upload-status.mjs",
+  "public/js/loading-status.mjs",
   "public/js/board-ui.js",
   "public/js/camera-utils.mjs",
   "public/js/diagnostics.mjs",

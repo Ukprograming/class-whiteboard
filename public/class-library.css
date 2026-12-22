@@ -47,6 +47,7 @@ body.chrome-hidden[data-library="files"] .class-library { top:60px }
   box-shadow:var(--cw-shadow-soft); color:var(--cw-text);
 }
 .class-library .lib-card { padding:0; overflow:hidden; display:flex; flex-direction:column; width:100%; height:100% }
+.class-library .lib-class[aria-busy="true"] { outline:3px solid var(--cw-accent); outline-offset:1px }
 .lib-card img,.lib-preview { width:100%; display:block; background:white; border-bottom:1px solid var(--cw-line); aspect-ratio:2.2; object-fit:cover; image-rendering:auto }
 .lib-class-caption { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 10px; padding:13px 20px; align-items:center; width:100%; box-sizing:border-box }
 .lib-class-caption strong { font-size:clamp(18px,1.8vw,26px); line-height:1.4; overflow-wrap:anywhere }
@@ -96,6 +97,7 @@ body.chrome-hidden[data-library="files"] .class-library { top:60px }
 .lib-link label { display:block; margin-top:12px; font-weight:650 }
 .lib-link input { margin-top:5px; font-weight:400 }
 .lib-link .lib-message { color:var(--cw-danger); margin:0 }
+.lib-link .loading-inline, .class-library .lib-message.loading-inline { color:var(--cw-accent-strong); font-weight:600 }
 .lib-link .lib-actions { justify-content:flex-end }
 .lib-link .lib-switch { display:block; margin:10px 0; padding:8px 0; border:none; background:none; color:var(--cw-accent-strong); text-decoration:underline; text-underline-offset:4px; font:inherit; cursor:pointer }
 .lib-link .lib-message:empty { display:none }

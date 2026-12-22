@@ -1,7 +1,9 @@
 import { replaceMaterialIcons } from "./ui-icons.js?v=library-files-1";
-import { mountExplorer } from "./library-explorer.mjs";
-import { forgetClipboard } from "./library-actions.mjs";
+import { mountExplorer } from "./library-explorer.mjs?v=loading-20261222";
+import { forgetClipboard } from "./library-actions.mjs?v=loading-20261222";
 import { node as element, icon, button } from "./library-controls.mjs";
+import { withLoading } from "./loading-status.mjs";
+import { titleOf } from "./library-model.mjs";
 
 const subjects = [
   [/物理|physics/i, "physics"], [/数学|算数|math/i, "math"],
@@ -108,24 +110,36 @@ export function createClassLibrary(options) {
     else delete document.body.dataset.library;
   }
   function close() { if (!root.hidden) setScreen(""); }
-  function message(text) {
-    const node = element("p", "lib-message", text);
+  function message(text, loading = false) {
+    const node = element("p", loading ? "lib-message loading-inline" : "lib-message", text);
     node.setAttribute("role", "status");
     return node;
   }
   function retry(container, action, text = "読み込めませんでした。") {
     container.replaceChildren(message(text), button("再読み込み", action));
   }
-  async function run(task) {
+  async function run(task, { label, className, card } = {}) {
     if (busy) return;
     busy = true;
+    card?.setAttribute("aria-busy", "true");
     root.inert = true;
     const header = document.querySelector(".floating-topbar");
     header.inert = true;
     root.setAttribute("aria-busy", "true");
-    try { await task(); }
-    catch (error) { console.error(error); alert("操作を完了できませんでした。通信を確認してもう一度お試しください。"); }
-    finally { busy = false; root.inert = false; header.inert = false; root.removeAttribute("aria-busy"); }
+    try {
+      if (label) await withLoading(label, task, { detail: className, centered: true });
+      else await task();
+    } catch (error) {
+      console.error(error);
+      alert(className ? `「${className}」を開けませんでした。通信を確認して、もう一度クラスを選んでください。`
+        : "操作を完了できませんでした。通信を確認してもう一度お試しください。");
+    } finally {
+      busy = false;
+      root.inert = header.inert = false;
+      root.removeAttribute("aria-busy");
+      card?.removeAttribute("aria-busy");
+      if (card?.isConnected) card.focus({ preventScroll: true });
+    }
   }
 
   function addClass() {
@@ -181,7 +195,8 @@ export function createClassLibrary(options) {
       event.preventDefault();
       if (submit.disabled) return;
       toggle.disabled = cancel.disabled = submit.disabled = true;
-      status.textContent = "確認中…";
+      status.classList.add("loading-inline");
+      status.textContent = credentials.hidden ? "クラスに参加しています…" : "アカウントを連携しています…";
       try {
         if (credentials.hidden) {
           const code = form.elements.classCode.value.trim();
@@ -200,6 +215,7 @@ export function createClassLibrary(options) {
         (credentials.hidden ? form.elements.classCode : form.elements.password).focus();
         status.textContent = error.message;
       } finally {
+        status.classList.remove("loading-inline");
         toggle.disabled = cancel.disabled = submit.disabled = false;
       }
     });
@@ -225,7 +241,7 @@ export function createClassLibrary(options) {
       forgetClipboard();
       await auth.signOut();
       location.replace(teacher ? "./teacher-login.html" : "./student.html");
-    })));
+    }, { label: "ログアウトしています…" })));
     account.append(summary, actions);
     bar.append(brand, account);
     const title = element("div", "lib-title");
@@ -233,7 +249,7 @@ export function createClassLibrary(options) {
       teacher ? button("クラス・生徒管理", options.manage, "lib-action", "group")
         : button("クラスを追加", addClass, "lib-action", "add"));
     const grid = element("div", "lib-grid lib-classes");
-    grid.append(message("クラスを読み込み中…"));
+    grid.append(message("クラスを読み込み中…", true));
     root.append(bar, title, grid);
     if (!teacher && options.usedOldLogin) {
       title.after(element("p", "lib-login-notice", "次回からは生徒ID「" + options.loginId + "」とパスワードでログインできます。"));
@@ -247,7 +263,7 @@ export function createClassLibrary(options) {
       if (!teacher && classes.some(klass => klass.linked)) {
         actions.prepend(button("このログインの連携を解除", () => run(async () => {
           if (!confirm("今回のログインと別のアカウントとの連携を解除します。各アカウントの参加クラスとファイルは残ります。")) return;
-          await auth.unlinkStudentClass();
+          await withLoading("連携を解除しています…", () => auth.unlinkStudentClass(), { centered: true });
           await home();
         })));
       }
@@ -257,7 +273,7 @@ export function createClassLibrary(options) {
           if (!await options.enter(klass)) return;
           selectedClass = klass;
           showFiles();
-        }), "lib-card lib-class");
+        }, { label: "クラスを開いています…", className: klass.name, card }), "lib-card lib-class");
         const image = element("img");
         image.loading = "lazy";
         image.decoding = "async";
@@ -319,7 +335,7 @@ export function createClassLibrary(options) {
 
   async function showRoster(roster) {
     const token = ++revision;
-    roster.replaceChildren(message("名簿を読み込み中…"));
+    roster.replaceChildren(message("名簿を読み込み中…", true));
     try {
       const students = (await management.listStudents(selectedClass.id)).filter(s => s.active)
         .sort((a,b) => a.student_login_id.localeCompare(b.student_login_id,"ja",{numeric:true}));
@@ -381,7 +397,7 @@ export function createClassLibrary(options) {
       root.querySelector(".lib-tabs").append(controls);
     }
     const results = element("section","lib-results");
-    results.append(message("ファイルを読み込み中…"));
+    results.append(message("ファイルを読み込み中…", true));
     filePanel.replaceChildren(...(heading.childElementCount ? [heading,results] : [results]));
     try {
       await mountExplorer({
@@ -394,7 +410,9 @@ export function createClassLibrary(options) {
           if (await options.create(folder)) { close(); options.boardMode(); }
         },
         async open(file) {
-          if (!await options.open(file,student)) return false;
+          const opened = await withLoading("ファイルを開いています…", () => options.open(file,student),
+            { detail: titleOf(file), centered: true });
+          if (!opened) return false;
           close();
           options.boardMode();
           return true;

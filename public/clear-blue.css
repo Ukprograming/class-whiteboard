@@ -792,3 +792,54 @@ body.notebook-panel-expanded .student-notebook-layout { padding: 0; }
 @media (max-width: 780px) {
   #studentFilters .app-icon, .student-mode-badge .app-icon { display: none; }
 }
+
+/* Page transitions use the center. Tasks that allow editing stay out of the way. */
+.loading-status {
+  position: fixed; z-index: 15001; left: 50%; bottom: max(18px, env(safe-area-inset-bottom));
+  transform: translateX(-50%); pointer-events: none;
+  width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box;
+}
+.loading-status:not(:empty) {
+  display: flex; align-items: center; gap: 12px;
+  padding: 13px 20px; border: 1px solid var(--cw-line); border-radius: var(--cw-radius);
+  box-shadow: var(--cw-shadow); background: #fff; color: var(--cw-text);
+  font-size: 16px; font-weight: 650; line-height: 1.55; overflow-wrap: anywhere;
+}
+@media (max-width: 1210px) {
+  body:not([data-library]) .loading-status:not(.is-centered) {
+    bottom: calc(74px + env(safe-area-inset-bottom));
+    font-size: 15px; padding: 10px 14px;
+  }
+}
+body[data-library="files"] .loading-status:not(.is-centered) {
+  bottom: auto; top: calc(var(--ui-header-bottom) + 10px);
+}
+.loading-status.is-centered:not(:empty) {
+  top: 50%; bottom: auto; transform: translate(-50%, -50%);
+  padding: 22px clamp(18px, 4vw, 32px); gap: 18px;
+  box-shadow: var(--cw-shadow), 0 0 0 100vmax #192e5233;
+}
+.loading-status strong {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; margin-bottom: 3px; font-size: 1.2em; color: var(--cw-text);
+}
+.loading-status span:has(strong), .loading-inline { color: var(--cw-accent-strong); }
+.form-panel-status.loading-inline { font-size: 15px; font-weight: 600; }
+.form-panel-status.loading-inline ~ .form-panel-view .form-empty-state { display: none; }
+.loading-status:not(:empty)::before, .loading-inline::before,
+:is(.login-box, .teacher-login-card) button[type="submit"][aria-busy="true"]::before {
+  content: ""; display: inline-block; vertical-align: -.15em; flex: none;
+  width: 1em; height: 1em; box-sizing: border-box; border-radius: 50%;
+  border: .15em solid var(--cw-line); border-top-color: var(--cw-accent); border-right-color: var(--cw-accent);
+  animation: loading-spin .85s linear infinite;
+}
+.loading-status.is-centered:not(:empty)::before { font-size: 34px; border-width: 4px; }
+.loading-inline::before { margin-right: .55em; }
+:is(.login-box, .teacher-login-card) button[type="submit"][aria-busy="true"]::before {
+  margin-right: .55em; border-color: #ffffff66; border-top-color: white; border-right-color: white;
+}
+@keyframes loading-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .loading-status:not(:empty)::before, .loading-inline::before,
+  :is(.login-box, .teacher-login-card) button[type="submit"][aria-busy="true"]::before { animation: none; }
+}

@@ -7,7 +7,7 @@
   <title>教員ログイン | Class Whiteboard</title>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link href="./style.css?v=login-flow-20260824&amp;password-visibility=20260825&amp;security-reliability=20260912&amp;production-fixes=20260915&amp;draft-recovery=20260915&amp;redo-login=20260917&amp;stamp-refresh=20260924" rel="stylesheet" />
-  <link href="./clear-blue.css?v=20260917" rel="stylesheet" />
+  <link href="./clear-blue.css?v=20260917&amp;loading=20261222" rel="stylesheet" />
   <script type="module" src="./js/clear-blue-ui.js?v=20260917"></script>
 </head>
 
@@ -45,7 +45,7 @@
         </select>
       </label>
       <p id="teacherClassHelp" class="login-field-help">ログイン後にクラスを作成・選択できます。</p>
-      <button type="submit">ログイン</button>
+      <button type="submit" disabled aria-busy="true" aria-live="polite">準備中…</button>
       <a class="login-secondary-action login-secondary-link" href="./teacher-signup.html">初回の教員アカウント作成</a>
       <p id="teacherLoginMessage" class="login-message" aria-live="polite"></p>
     </form>
@@ -53,7 +53,7 @@
   <script src="./js/app-config.js?v=20261221"></script>
   <script src="./js/local-config-loader.js"></script>
   <script src="./js/password-visibility.js?v=20260825&amp;signup-visibility=20260930&amp;security-reliability=20260912&amp;production-fixes=20260915&amp;draft-recovery=20260915"></script>
-  <script type="module" src="./js/teacher-login.js?v=login-flow-20260824&amp;realtime-duplex=20260824&amp;auth-load=20260905&amp;media-upload=20260911&amp;security-reliability=20260912&amp;production-fixes=20260915&amp;draft-recovery=20260915&amp;redo-login=20260917&amp;individual-boards=20261221&amp;library=20261222-accounts1"></script>
+  <script type="module" src="./js/teacher-login.js?v=login-flow-20260824&amp;realtime-duplex=20260824&amp;auth-load=20260905&amp;media-upload=20260911&amp;security-reliability=20260912&amp;production-fixes=20260915&amp;draft-recovery=20260915&amp;redo-login=20260917&amp;individual-boards=20261221&amp;library=20261222-accounts1&amp;loading=20261222"></script>
 </body>
 
 </html>

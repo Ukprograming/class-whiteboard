@@ -38,6 +38,7 @@ function harness() {
     applyAssetReferences() {this.assetApplications = (this.assetApplications || 0) + 1;},
   };
   const context = vm.createContext({
+    beginLoading: () => () => {},
     createTeacherDraftKey, normalizeTeacherDraftIdentity,
     authenticatedTeacherId:'teacher-a', currentClassCode:'TEST',
     currentBoardOwnerKind:'teacher', currentBoardOwnerStudentId:'',

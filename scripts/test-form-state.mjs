@@ -138,6 +138,26 @@ function fixture(role) {
 }
 
 {
+  const { get, api, start } = fixture("student");
+  const first = deferred(), next = deferred();
+  api.listMyRunHistory = () => first.promise;
+  const forms = start();
+  await forms.refreshActiveRun();
+  get("studentFormHistoryTab").click();
+  const status = () => get("studentFormHistoryList").children[0];
+  assert(status().classList.contains("loading-inline"));
+  api.listMyRunHistory = () => next.promise;
+  await forms.refreshActiveRun();
+  first.resolve([]);
+  await turn();
+  assert.match(status().textContent, /読み込んでいます/);
+  next.resolve([]);
+  await turn();
+  assert.match(status().textContent, /ありません/);
+  assert(!status().classList.contains("loading-inline"));
+}
+
+{
   const { get, api, events, run, start } = fixture("student");
   const forms = start();
   await forms.refreshActiveRun();
@@ -228,4 +248,4 @@ function fixture(role) {
   await turn();
   assert.equal(count(), "2");
 }
-console.log("Form editor isolation, unsent student answers, response ordering and Excel refresh passed.");
+console.log("Form editor isolation, history loading, unsent student answers, response ordering and Excel refresh passed.");

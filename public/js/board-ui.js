@@ -1,6 +1,7 @@
 // public/js/board-ui.js
 // ホワイトボードの共通 UI 初期化（ツールボタン・PDF読み込み・ズーム・サイドバー折りたたみなど）
 
+import { beginLoading, withLoading } from "./loading-status.mjs";
 import { recordDiagnostic } from "./diagnostics.mjs?v=monitor-recovery-20260929";
 import { Whiteboard } from "./whiteboard.js?v=tool-settings-20260818c&draw-style=20260824&modal-highlighter-width=20260824&asset-lifecycle=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&youtube=20260831b&multi-select=20260901b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&laser=20260922&shape-recognition=20260924c&stamp-refresh=20260924&monitor-recovery=20260929&individual-boards=20261221&classroom-ui=20261221&library=20261221&zoom-step=20261222b";
 import { calculateCameraStageSize } from "./camera-utils.mjs?v=camera-frame-20260902b&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
@@ -426,6 +427,7 @@ export function initBoardUI() {
     cameraCaptureBtn.disabled = true;
     cameraCaptureBtn.setAttribute("aria-busy", "true");
     updateCameraDeviceSelectDisabled();
+    const finishLoading = beginLoading("カメラを起動しています…");
     try {
       let stream;
       try {
@@ -451,6 +453,7 @@ export function initBoardUI() {
       closeCameraCapture();
       window.alert(cameraErrorMessage(error));
     } finally {
+      finishLoading();
       cameraRequestPending = false;
       cameraCaptureBtn.disabled = false;
       cameraCaptureBtn.removeAttribute("aria-busy");
@@ -2243,6 +2246,7 @@ export function initBoardUI() {
 
       mediaFileBtn?.setAttribute("aria-busy", "true");
       if (mediaFileBtn) mediaFileBtn.disabled = true;
+      const finishLoading = beginLoading("ファイルを読み込んでいます…");
       try {
         if (file.type.startsWith("image/")) {
           await wb.pasteImageBlob(file);
@@ -2258,6 +2262,7 @@ export function initBoardUI() {
         console.error("Media file load error", error);
         alert(error?.message || "画像・動画・音声の読み込みに失敗しました。");
       } finally {
+        finishLoading();
         mediaFileBtn?.removeAttribute("aria-busy");
         if (mediaFileBtn) mediaFileBtn.disabled = false;
         mediaInput.value = "";
@@ -2270,13 +2275,24 @@ export function initBoardUI() {
     pdfInput.addEventListener("change", async e => {
       const file = e.target.files[0];
       if (!file) return;
+      let finishLoading = beginLoading("PDFを読み込んでいます…");
+      pdfInput.disabled = true;
       try {
-        const result = await wb.loadPdfFile(file, { onMultiplePages: choosePdfImportMode });
+        const result = await wb.loadPdfFile(file, {
+          async onMultiplePages(pageCount) {
+            finishLoading();
+            const mode = await choosePdfImportMode(pageCount);
+            if (mode) finishLoading = beginLoading("PDFを読み込んでいます…");
+            return mode;
+          }
+        });
         if (!result?.cancelled) activateSelectionToolAfterInsert();
       } catch (err) {
         console.error("PDF load error", err);
         alert("PDF の読み込みに失敗しました。");
       } finally {
+        finishLoading();
+        pdfInput.disabled = false;
         pdfInput.value = "";
       }
     });
@@ -2429,7 +2445,7 @@ export function initBoardUI() {
         const blob = item.getAsFile();
         if (blob && wb.pasteImageBlob) {
           e.preventDefault();
-          await wb.pasteImageBlob(blob);
+          await withLoading("画像を貼り付けています…", () => wb.pasteImageBlob(blob));
           return;
         }
       }
@@ -2463,14 +2479,14 @@ export function initBoardUI() {
   // ========= PDF 出力（編集範囲のみ） =========
   if (exportPdfBtn) {
     exportPdfBtn.addEventListener("click", () => {
-      void exportBoardToPdf();
+      void withLoading("PDFを作成しています…", exportBoardToPdf);
     });
   }
 
   if (exportPngBtn) {
     exportPngBtn.addEventListener("click", async () => {
       const allPages = window.confirm("全ページをPNG出力しますか？\nキャンセルを選ぶと現在のページだけを出力します。");
-      const pages = await wb.capturePageCanvases(allPages);
+      const pages = await withLoading("PNG画像を作成しています…", () => wb.capturePageCanvases(allPages));
       const stamp = new Date().toISOString().slice(0, 19).replace("T", "_").replace(/:/g, "-");
       pages.forEach((page, index) => {
         const link = document.createElement("a");

@@ -36,6 +36,7 @@ function makeTeacher() {
     edit() { this.text = "new writing"; this.isBoardDirty = true; this.revision++; },
   };
   const c = vm.createContext({
+    beginLoading: () => () => {}, clearLoading() {},
     teacherBoard: board, boardFileSaveInFlight: false, teacherBoardLifecycleRevision: 0,
     teacherDraftSaveTimerId: null, currentClassCode: "TEST", currentBoardOwnerKind: "teacher",
     currentBoardOwnerStudentId: "", currentBoardFileName: "lesson", currentBoardFileId: "original",

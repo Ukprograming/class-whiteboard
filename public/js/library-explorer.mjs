@@ -2,7 +2,7 @@ import { replaceMaterialIcons } from "./ui-icons.js?v=library-files-1";
 import { indexLibrary, keyOf, titleOf, parentOf, visibleItems, availableFolder } from "./library-model.mjs";
 import { node, icon, button, iconButton, makePopup, dialog, notify } from "./library-controls.mjs";
 import { bindLibraryInput } from "./library-input.mjs";
-import { libraryActions } from "./library-actions.mjs";
+import { libraryActions } from "./library-actions.mjs?v=loading-20261222";
 
 const views = [
   ["files","ファイル","folder_open"], ["favorites","お気に入り","star"],

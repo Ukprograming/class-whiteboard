@@ -1,5 +1,6 @@
 // public/js/teacher.js
-import { initBoardUI } from "./board-ui.js?v=tool-settings-20260818c&draw-style=20260824&highlighter-settings=20260824&png-stamps=20260824&modal-tool-scope=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&forms=20260830b&youtube=20260831b&camera-tool=20260902b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&insert-auto-select=20260905&zoom-step=20261222b&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911b&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&independent-controls=20260918&laser=20260922&compact-pages=20260923&shape-recognition=20260924c&stamp-refresh=20260924&monitor-recovery=20260929&camera-layout=20260930&individual-boards=20261221&classroom-ui=20261221&library=20261221";
+import { beginLoading, clearLoading } from "./loading-status.mjs";
+import { initBoardUI } from "./board-ui.js?v=tool-settings-20260818c&draw-style=20260824&highlighter-settings=20260824&png-stamps=20260824&modal-tool-scope=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&forms=20260830b&youtube=20260831b&camera-tool=20260902b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&insert-auto-select=20260905&zoom-step=20261222b&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911b&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&independent-controls=20260918&laser=20260922&compact-pages=20260923&shape-recognition=20260924c&stamp-refresh=20260924&monitor-recovery=20260929&camera-layout=20260930&individual-boards=20261221&classroom-ui=20261221&library=20261221&loading=20261222";
 import { Whiteboard } from "./whiteboard.js?v=tool-settings-20260818c&draw-style=20260824&modal-highlighter-width=20260824&asset-lifecycle=20260824&session-recovery=20260824&eraser-hit=20260825&timer-tool=20260826&table-tool=20260901b&youtube=20260831b&multi-select=20260901b&edit-selection=20260902&new-board=20260904&module-singleton=20260904&media-file=20260904&pdf-render=20260905&media-background=20260910&media-upload=20260911&ruled-spacing=20260911&word-count=20260911&text-live=20260929&tooltip=20260929&delete-sync=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&text-layout=20260916&redo-login=20260917&clear-blue=20260917&laser=20260922&shape-recognition=20260924c&arrow-tip=20260924&stamp-refresh=20260924&monitor-recovery=20260929&individual-boards=20261221&classroom-ui=20261221&library=20261221&zoom-step=20261222b";
 import { renderStampPalette } from "./stamps.js?v=png-reaction-stamps-20260824&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&stamp-refresh=20260924";
 import { assignmentApi, authApi, boardApi, createRealtimeBridge, managementApi, supabaseEnabled } from "./supabase-api.js?v=monitor-sync-20260819&realtime-scale=20260902&realtime-duplex=20260824&session-recovery=20260824&student-delete=20260826&forms=20260830&assignments=20260831&history-delete=20260904&auth-singleton=20260904&mode-presence=20260905&auth-load=20260905&media-background=20260910&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&management-delete=20260928&monitor-recovery=20260929&notebook-modal=20261023&individual-boards=20261221&classroom-ui=20261221&library=20261222-accounts1";
@@ -15,7 +16,7 @@ import {
   saveTeacherClassHints,
   setSelectedTeacherClass,
 } from "./teacher-class-storage.js?v=teacher-auth-split-20260712&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&management-delete=20260928";
-import { initTeacherForms } from "./teacher-forms.js?v=forms-20260830b&form-privacy=20260831&form-excel-history=20260831&form-images=20260901&history-delete=20260904&auth-singleton=20260904&auth-load=20260905&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&individual-boards=20261221&classroom-ui=20261221&library=20261222-accounts1";
+import { initTeacherForms } from "./teacher-forms.js?v=forms-20260830b&form-privacy=20260831&form-excel-history=20260831&form-images=20260901&history-delete=20260904&auth-singleton=20260904&auth-load=20260905&media-upload=20260911&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&individual-boards=20261221&classroom-ui=20261221&library=20261222-accounts1&loading=20261222";
 import { replaceMaterialIcons } from "./ui-icons.js?v=forms-20260830b&assignments=20260831&camera-tool=20260902b&media-file=20260904&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915&redo-login=20260917&clear-blue=20260917&classroom-ui=20261221";
 import { mergeAssignmentBoardRows } from "./assignment-utils.mjs?v=assignment-board-id-20260901&security-reliability=20260912&production-fixes=20260915&draft-recovery=20260915";
 import {
@@ -28,7 +29,7 @@ import {
   normalizeTeacherDraftIdentity,
 } from "./teacher-draft-store.mjs?v=teacher-draft-recovery-20260915&draft-recovery=20260915&management-delete=20260928";
 import { initManagementDeletion } from "./management-deletion.js?v=20261222";
-import { createClassLibrary } from "./class-library.mjs?v=20261222-accounts1";
+import { createClassLibrary } from "./class-library.mjs?v=20261222-accounts1&loading=20261222";
 
 async function requireSupabaseTeacher() {
   if (!supabaseEnabled) return null;
@@ -43,7 +44,9 @@ async function requireSupabaseTeacher() {
   throw new Error("Teacher login is required.");
 }
 
-const authenticatedTeacherProfile = await requireSupabaseTeacher();
+const authenticatedTeacherProfile = await requireSupabaseTeacher().finally(() => {
+  document.getElementById("loadingStatus").replaceChildren();
+});
 const authenticatedTeacherId = String(authenticatedTeacherProfile?.id || "").trim().toLowerCase();
 
 const teacherBoard = initBoardUI();
@@ -1250,12 +1253,15 @@ function openBoardDialog(mode, options = {}) {
   boardDialogOverlay.classList.add("show");
 
   // ★★ ここで「Drive 上の生徒一覧」を読み込んでプルダウンを更新 ★★
+  document.getElementById("boardDialogFolderList").innerHTML = '<li class="loading-inline" role="status">準備中…</li>';
+  document.getElementById("boardDialogFileList").replaceChildren();
   reloadStudentListForBoardScope(revision).finally(() => {
     if (revision === boardStudentListRevision) reloadFolderList();
   });
 }
 
 function closeBoardDialog() {
+  clearLoading("board");
   boardDialogRevision += 1;
   boardStudentListRevision += 1;
   boardDialogAfterSave = null;
@@ -1338,6 +1344,7 @@ function updateBoardDialogStudentSelect() {
 
 // ========= フォルダ一覧の再読み込み =========
 async function reloadFolderList() {
+  clearLoading("board");
   const revision = ++boardDialogRevision;
   boardDialogSelectedFileId = null;
   const folderListEl = document.getElementById("boardDialogFolderList");
@@ -1355,7 +1362,7 @@ async function reloadFolderList() {
     return;
   }
 
-  folderListEl.innerHTML = `<li>読み込み中...</li>`;
+  folderListEl.innerHTML = `<li class="loading-inline" role="status">読み込み中…</li>`;
   fileListEl.innerHTML = "";
 
   try {
@@ -1403,12 +1410,13 @@ async function reloadFolderList() {
 
 
 async function reloadFileList(folderPath) {
+  clearLoading("board");
   const revision = ++boardDialogRevision;
   const fileListEl = document.getElementById("boardDialogFileList");
   const fileNameInput = document.getElementById("boardDialogFileNameInput");
   if (!fileListEl) return;
 
-  fileListEl.innerHTML = `<li>読み込み中...</li>`;
+  fileListEl.innerHTML = `<li class="loading-inline" role="status">読み込み中…</li>`;
   boardDialogSelectedFileId = null;
 
   try {
@@ -1439,6 +1447,7 @@ async function reloadFileList(folderPath) {
         : file.fileName;
 
       li.addEventListener("click", () => {
+        clearLoading("board");
         boardDialogRevision += 1;
         Array.from(fileListEl.querySelectorAll(".board-dialog-file-item")).forEach(el =>
           el.classList.remove("selected")
@@ -1495,6 +1504,7 @@ async function teacherSaveBoardInternal(folderPath, fileName, overwriteFileId, o
     return false;
   }
   boardFileSaveInFlight = true;
+  const finishLoading = beginLoading("ボードを保存しています…");
   try {
     console.log("[teacherSaveBoardInternal] start", {
       folderPath,
@@ -1651,6 +1661,7 @@ async function teacherSaveBoardInternal(folderPath, fileName, overwriteFileId, o
     if (!silent) alert("ホワイトボードの保存に失敗しました: " + err);
     return false;
   } finally {
+    finishLoading();
     boardFileSaveInFlight = false;
   }
 }
@@ -1705,6 +1716,7 @@ async function teacherLoadBoardInternal(folderPath, fileId, options = {}) {
     if (options.student) payload.studentId = options.student.id;
   }
 
+  const finishLoading = options.silent ? null : beginLoading("ボードを開いています…", { key: "board" });
   try {
     let json;
     if (boardApi.enabled) {
@@ -1740,6 +1752,8 @@ async function teacherLoadBoardInternal(folderPath, fileId, options = {}) {
     if (revision !== boardDialogRevision) return;
     console.error(err);
     alert("ホワイトボードの読み込み中にエラーが発生しました: " + err);
+  } finally {
+    finishLoading?.();
   }
 }
 
@@ -2329,6 +2343,7 @@ async function loadAssignmentStudentAt(index, options = {}) {
   }
   const lifecycle = captureTeacherBoardLifecycle();
 
+  const finishLoading = beginLoading("答案を読み込んでいます…", { key: "assignment" });
   try {
     const result = await boardApi.loadBoard({
       action: "loadBoard",
@@ -2365,6 +2380,8 @@ async function loadAssignmentStudentAt(index, options = {}) {
     console.error("Failed to load assignment student board", error);
     alert(`生徒の課題ボードを開けませんでした。\n${error?.message || error}`);
     return false;
+  } finally {
+    finishLoading();
   }
 }
 
@@ -2420,6 +2437,7 @@ async function startAssignmentReview(assignment, classId) {
 }
 
 function resetAssignmentReview() {
+  clearLoading("assignment");
   assignmentRequestRevision += 1;
   assignmentReviewState = null;
   assignmentStudentRosterWrap?.classList.remove("roster-pinned");
@@ -2443,6 +2461,7 @@ async function exitAssignmentReview() {
   const previous = assignmentReviewState.returnBoard;
   let restoredBoardData = previous.boardData;
   if (previous.fileId && boardApi.enabled) {
+    const finishLoading = beginLoading("元のボードを読み込んでいます…", { key: "assignment" });
     try {
       const loadPayload = {
         action: "loadBoard",
@@ -2458,6 +2477,8 @@ async function exitAssignmentReview() {
       restoredBoardData = loaded?.boardData || previous.boardData;
     } catch (error) {
       console.warn("Failed to reload the board shown before assignment review; using the in-memory snapshot.", error);
+    } finally {
+      finishLoading();
     }
   }
   if (request !== assignmentRequestRevision || !isTeacherBoardLifecycleCurrent(lifecycle)) {
@@ -2515,12 +2536,17 @@ if (teacherOverwriteSaveBtn) {
 
 function setClassManagementStatus(message, isError = false) {
   if (!classManagementStatus) return;
+  classManagementStatus.classList.remove("loading-inline");
   classManagementStatus.textContent = message;
   classManagementStatus.classList.toggle("is-error", isError);
 }
 
-function setClassManagementBusy(isBusy) {
+function setClassManagementBusy(isBusy, message) {
   classManagementBusy = isBusy;
+  if (message) {
+    setClassManagementStatus(message);
+    classManagementStatus?.classList.add("loading-inline");
+  }
   syncClassCodeJoin();
   document.getElementById("deleteClassBtn").disabled = isBusy || !managedClasses.length || !supabaseEnabled;
   document.getElementById("deleteTeacherAccountBtn").disabled = isBusy || !supabaseEnabled;
@@ -2662,7 +2688,7 @@ classCodeJoinEnabled?.addEventListener("change", async () => {
   const klass = managedClasses.find(item => item.id === classManagementClassSelect.value);
   if (!klass || classManagementBusy) return;
   const enabled = classCodeJoinEnabled.checked;
-  setClassManagementBusy(true);
+  setClassManagementBusy(true, "参加設定を保存しています…");
   try {
     klass.code_join_enabled = await managementApi.setCodeJoin(klass.id, enabled);
     setClassManagementStatus(klass.code_join_enabled
@@ -2678,9 +2704,16 @@ classCodeJoinEnabled?.addEventListener("change", async () => {
 async function renderManagedStudents() {
   syncClassCodeJoin();
   if (!classManagementStudentList || !classManagementClassSelect?.value) return;
-  classManagementStudentList.innerHTML = '<p class="class-management-empty">読み込み中…</p>';
+  classManagementStudentList.innerHTML = '<p class="class-management-empty loading-inline" role="status">名簿を読み込み中…</p>';
   const classId = classManagementClassSelect.value;
-  const students = await managementApi.listStudents(classId);
+  let students;
+  try {
+    students = await managementApi.listStudents(classId);
+  } catch (error) {
+    if (classId !== classManagementClassSelect.value) return;
+    classManagementStudentList.innerHTML = '<p class="class-management-empty">名簿を取得できませんでした。「更新」で再試行してください。</p>';
+    throw error;
+  }
   if (classId !== classManagementClassSelect.value) return;
   managedStudents = students;
   const visibleIds = new Set(students.map((student) => student.id));
@@ -2711,7 +2744,7 @@ async function refreshClassManagement(preferredClassId) {
     setClassManagementStatus("Supabase の公開設定を入力してから利用できます。", true);
     return;
   }
-  setClassManagementBusy(true);
+  setClassManagementBusy(true, "クラス一覧を読み込み中…");
   try {
     const previouslySelectedClassId = preferredClassId || classManagementClassSelect?.value;
     managedClasses = await managementApi.listClasses();
@@ -2725,6 +2758,7 @@ async function refreshClassManagement(preferredClassId) {
       }
     }
     if (managedClasses.length > 0) {
+      setClassManagementStatus("");
       await renderManagedStudents();
       setClassManagementStatus("クラスと生徒を管理できます。");
     } else {
@@ -2804,7 +2838,7 @@ if (classManagementClassSelect) classManagementClassSelect.addEventListener("cha
   resetStudentImport();
   selectedManagedStudentIds.clear();
   updateManagedStudentSelectionControls();
-  void renderManagedStudents();
+  void renderManagedStudents().catch(error => setClassManagementStatus(error.message || "名簿を取得できませんでした。", true));
 });
 if (classManagementStudentImportFile) {
   classManagementStudentImportFile.addEventListener("change", async () => {
@@ -2819,7 +2853,7 @@ if (classManagementStudentImportFile) {
 
     pendingStudentImportRows = [];
     pendingStudentImportFileName = file.name;
-    setClassManagementBusy(true);
+    setClassManagementBusy(true, "Excelファイルを読み込んでいます…");
     try {
       const parsedWorkbook = await parseStudentWorkbook(file);
       const validation = validateStudentImport(parsedWorkbook, managedStudents);
@@ -2926,7 +2960,7 @@ if (deleteStudentsBackdrop) {
 if (classManagementCreateClassForm) {
   classManagementCreateClassForm.addEventListener("submit", async (event) => {
     event.preventDefault();
-    setClassManagementBusy(true);
+    setClassManagementBusy(true, "クラスを作成しています…");
     try {
       const result = await managementApi.createClass({
         name: classManagementClassName.value.trim(),
@@ -2954,7 +2988,7 @@ if (classManagementCreateStudentForm) {
       setClassManagementStatus("先に対象クラスを選択してください。", true);
       return;
     }
-    setClassManagementBusy(true);
+    setClassManagementBusy(true, "生徒を追加しています…");
     try {
       const loginStudentId = classManagementStudentLoginId.value.trim();
       const initialPassword = classManagementStudentPassword.value;
@@ -3000,7 +3034,7 @@ if (classManagementStudentList) {
       setClassManagementStatus("パスワードは8文字以上にしてください。", true);
       return;
     }
-    setClassManagementBusy(true);
+    setClassManagementBusy(true, "パスワードを再設定しています…");
     try {
       await managementApi.resetStudentPassword({ studentId: button.dataset.resetStudentId, password });
       setClassManagementStatus("生徒のパスワードを再設定しました。");
@@ -3071,11 +3105,16 @@ async function leaveTeacherClass() {
   if (!canLeave) return;
 
   // サーバ側に退室を通知
-  await socket.emit("leave-class");
-  beginTeacherBoardLifecycleChange();
-  currentClassCode = null;
-  role = null;
-  if (leavingDraftIdentity) await teacherDraftStore.clear(leavingDraftIdentity);
+  const finishLoading = beginLoading("クラスから退室しています…");
+  try {
+    await socket.emit("leave-class");
+    beginTeacherBoardLifecycleChange();
+    currentClassCode = null;
+    role = null;
+    if (leavingDraftIdentity) await teacherDraftStore.clear(leavingDraftIdentity);
+  } finally {
+    finishLoading();
+  }
 
   // クライアント側の状態リセット
   if (statusLabel) {

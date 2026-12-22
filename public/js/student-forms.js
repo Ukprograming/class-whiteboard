@@ -7,9 +7,11 @@ function formatDate(value) {
   return new Date(value).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-function createEmptyState(message) {
+function createEmptyState(message, loading = false) {
   const empty = document.createElement("div");
   empty.className = "student-form-history-empty";
+  if (loading) empty.classList.add("loading-inline");
+  empty.setAttribute("role", "status");
   empty.textContent = message;
   return empty;
 }
@@ -40,6 +42,7 @@ export function initStudentForms({ socket, getClassCode, onOpen } = {}) {
 
   let activeRun = null;
   let historyRuns = [];
+  let historyLoading = null;
   const answerFields = new Map();
   let minimized = false;
   let currentView = "active";
@@ -301,8 +304,13 @@ export function initStudentForms({ socket, getClassCode, onOpen } = {}) {
 
   function renderHistoryList() {
     if (!historyList || currentView !== "history") return;
+    selectedHistoryRunId = "";
     historyList.innerHTML = "";
     historyDetail?.classList.add("hidden");
+    if (historyLoading && !historyRuns.length) {
+      historyList.appendChild(createEmptyState("フォーム履歴を読み込んでいます…", true));
+      return;
+    }
     if (!historyRuns.length) {
       historyList.appendChild(createEmptyState("これまでに配信されたフォームはありません。"));
       return;
@@ -334,7 +342,7 @@ export function initStudentForms({ socket, getClassCode, onOpen } = {}) {
     try {
       selectedHistoryRunId = runSummary.id;
       historyList.innerHTML = "";
-      historyList.appendChild(createEmptyState("回答を読み込んでいます…"));
+      historyList.appendChild(createEmptyState("回答を読み込んでいます…", true));
       const [run, responses] = await Promise.all([formApi.getRun(runSummary.id), formApi.getMyResponses(runSummary.id, getClassCode())]);
       if (selectedHistoryRunId !== runSummary.id) return;
       const responseMap = new Map(responses.map((response) => [response.run_question_id, response]));
@@ -379,6 +387,7 @@ export function initStudentForms({ socket, getClassCode, onOpen } = {}) {
       });
       historyDetail.classList.remove("hidden");
     } catch (error) {
+      if (selectedHistoryRunId !== runSummary.id) return;
       console.error("Failed to load student form history", error);
       historyList.innerHTML = "";
       historyList.appendChild(createEmptyState(error?.message || "自分の回答を読み込めませんでした。"));
@@ -386,21 +395,30 @@ export function initStudentForms({ socket, getClassCode, onOpen } = {}) {
   }
 
   async function refreshHistory() {
+    const request = Symbol();
+    historyLoading = request;
+    if (!historyRuns.length && !selectedHistoryRunId) renderHistoryList();
+    let runs;
     try {
-      historyRuns = await formApi.listMyRunHistory(getClassCode());
-      updateChip();
-      if (currentView === "history" && !selectedHistoryRunId) renderHistoryList();
-      return historyRuns;
+      runs = await formApi.listMyRunHistory(getClassCode());
     } catch (error) {
+      if (request !== historyLoading) return historyRuns;
+      historyLoading = null;
       console.error("Failed to load student form history list", error);
       historyRuns = [];
       updateChip();
-      if (currentView === "history") {
+      if (currentView === "history" && !selectedHistoryRunId) {
         historyList.innerHTML = "";
         historyList.appendChild(createEmptyState(error?.message || "フォーム履歴を読み込めませんでした。"));
       }
       return [];
     }
+    if (request !== historyLoading) return historyRuns;
+    historyLoading = null;
+    historyRuns = runs;
+    updateChip();
+    if (!selectedHistoryRunId) renderHistoryList();
+    return historyRuns;
   }
 
   async function refreshActiveRun({ openIfNew = true, expectedRunId = "" } = {}) {

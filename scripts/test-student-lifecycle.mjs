@@ -26,6 +26,7 @@ function setup() {
   };
   const assignmentApi = { listPendingStudentAssignments: async () => ({ assignments: [] }) };
   const c = vm.createContext({
+    beginLoading: () => () => {}, clearLoading() {},
     crypto, console, supabaseEnabled: true, boardApi: api, assignmentApi,
     window: {
       addEventListener() {}, confirm: () => true,

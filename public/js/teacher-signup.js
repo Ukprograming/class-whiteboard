@@ -27,7 +27,11 @@ if (!supabaseEnabled) {
 } else if (form) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    setMessage("アカウントを作成しています...");
+    const submit = form.querySelector("button[type='submit']");
+    if (submit.disabled) return;
+    submit.disabled = true;
+    submit.setAttribute("aria-busy", "true");
+    setMessage("アカウントを作成しています…");
 
     try {
       await authApi.signUpTeacher({
@@ -38,6 +42,8 @@ if (!supabaseEnabled) {
       });
       window.location.href = "./teacher-login.html?registered=1";
     } catch (error) {
+      submit.disabled = false;
+      submit.removeAttribute("aria-busy");
       console.error(error);
       setMessage(error.message || "アカウントを作成できませんでした。", true);
     }

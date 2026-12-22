@@ -1,5 +1,6 @@
 import { titleOf, keyOf, topLevel, parentOf, inside, joinPath, indexLibrary } from "./library-model.mjs";
 import { askClasses, askName, askLocation, askConflict, confirmAction, fileInfo, describe, dialog, node, notify } from "./library-controls.mjs";
+import { withLoading } from "./loading-status.mjs";
 
 const clipboardKey = "classWhiteboard.library.clipboard.v1";
 export function forgetClipboard() {
@@ -28,7 +29,7 @@ export function libraryActions({ state, api, owner, klass, canEdit, getClasses, 
         console.error(error);
         if (!signal.aborted) {
           notify(error.message || "操作できませんでした。もう一度お試しください。", null, 8500);
-          await reload().catch(err => console.error(err));
+          await withLoading("ファイル一覧を更新しています…", reload).catch(err => console.error(err));
         }
       }
     });
@@ -44,9 +45,11 @@ export function libraryActions({ state, api, owner, klass, canEdit, getClasses, 
 
   async function mutate(action, items, options = {}) {
     const previous = items.map(i => ({ ...i }));
-    await api.manageLibrary(owner,action,items,options);
-    inverse = null;
-    await reload();
+    await withLoading("変更を保存しています…", async () => {
+      await api.manageLibrary(owner,action,items,options);
+      inverse = null;
+      await reload();
+    });
     const labels = { mkdir:"フォルダーを作成しました", rename:"名前を変更しました", move:"移動しました",
       trash:"ゴミ箱に移動しました", restore:"復元しました", delete:"完全に削除しました", update:"変更を保存しました" };
     if (["move","rename","trash"].includes(action)) {
@@ -140,11 +143,13 @@ export function libraryActions({ state, api, owner, klass, canEdit, getClasses, 
     const local = inThisClass(clipboard);
     let source = owner, index = state.index;
     if (!local) {
-      const other = (await getClasses()).find(k => !k.archived && k.id === clipboard.classId &&
-        (owner.role === "teacher" || k.studentId === clipboard.studentId));
-      if (!other) { release(); throw new Error("コピー元のクラスにアクセスできません。"); }
-      source = ownerOf(other);
-      index = indexLibrary(await api.readLibrary(source));
+      await withLoading("コピー元を確認しています…", async () => {
+        const other = (await getClasses()).find(k => !k.archived && k.id === clipboard.classId &&
+          (owner.role === "teacher" || k.studentId === clipboard.studentId));
+        if (!other) { release(); throw new Error("コピー元のクラスにアクセスできません。"); }
+        source = ownerOf(other);
+        index = indexLibrary(await api.readLibrary(source));
+      });
     }
     const items = clipboard.keys.map(key => index.byKey.get(key));
     if (!items.length || items.some(i => !i || i.trashedAt)) {
@@ -163,7 +168,7 @@ export function libraryActions({ state, api, owner, klass, canEdit, getClasses, 
   }
 
   async function transfer(items) {
-    const classes = (await getClasses()).filter(k => !k.archived && k.id !== klass.id);
+    const classes = (await withLoading("コピー先のクラスを読み込んでいます…", getClasses)).filter(k => !k.archived && k.id !== klass.id);
     const plan = await askClasses(classes, items, async k => indexLibrary(await api.readLibrary(ownerOf(k))).active.keys());
     if (plan) await copy(owner,items,plan.targets,plan.preservePath);
   }
@@ -178,7 +183,7 @@ export function libraryActions({ state, api, owner, klass, canEdit, getClasses, 
         await mutate("mkdir",[],{path:joinPath(state.folder,name)});
       }
     } else if (cmd === "file") await create(state.folder);
-    else if (cmd === "undo") await undo();
+    else if (cmd === "undo") await withLoading("変更を元に戻しています…", undo);
     else if (cmd === "paste") await paste(value ?? state.folder);
     else if (cmd === "copy" || cmd === "cut") remember(items,cmd === "cut");
     else if (cmd === "transfer") await transfer(items);
